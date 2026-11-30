@@ -138,7 +138,7 @@ def list_products(
 def create_product(
     payload: ProductCreate,
     database: Session = Depends(get_db),
-    _: User = Depends(require_section("productos")),
+    current_user: User = Depends(require_section("productos")),
 ) -> Product:
     category = database.get(Category, payload.category_id)
     if category is None or not category.is_active:
@@ -151,6 +151,10 @@ def create_product(
     product = Product(**payload.model_dump(exclude={"components"}))
     replace_components(product, components, database)
     database.add(product)
+    if product.stock > 0:
+        # El stock con el que nace el producto queda como entrada, para que el inventario por fechas cuadre.
+        database.flush()
+        database.add(InventoryMovement(product_id=product.id, user_id=current_user.id, movement_type="ADJUSTMENT", quantity=product.stock, stock_after=product.stock, observation="Stock inicial al crear el producto"))
     database.commit()
     database.refresh(product)
     return product
@@ -161,7 +165,7 @@ def update_product(
     product_id: int,
     payload: ProductUpdate,
     database: Session = Depends(get_db),
-    _: User = Depends(require_section("productos")),
+    current_user: User = Depends(require_section("productos")),
 ) -> Product:
     product = database.get(Product, product_id)
     if product is None:
@@ -185,8 +189,12 @@ def update_product(
             value = values.get(field, getattr(product, field))
             if value != value.to_integral_value():
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Los productos por unidad o paquete solo aceptan cantidades enteras")
+    previous_stock = product.stock
     for field, value in values.items():
         setattr(product, field, value)
+    if "stock" in values and product.stock != previous_stock:
+        # Una corrección a mano del stock queda como ajuste (negativo si bajó) para no perder el rastro.
+        database.add(InventoryMovement(product_id=product.id, user_id=current_user.id, movement_type="ADJUSTMENT", quantity=product.stock - previous_stock, stock_after=product.stock, observation=f"Stock corregido a mano (antes {previous_stock.normalize():f})"))
     try:
         if component_payload is not None:
             replace_components(product, validate_components(product.id, effective_is_combo, component_payload, database), database)

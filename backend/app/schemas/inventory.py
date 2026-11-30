@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -71,3 +71,42 @@ class DisappearanceRow(BaseModel):
     resolved_at: datetime | None
     created_at: datetime
     days_missing: int
+
+
+class StockExit(BaseModel):
+    movement_type: str
+    quantity: Decimal
+    observation: str | None
+    user_name: str | None
+    created_at: datetime
+
+
+class StockReportProduct(BaseModel):
+    product_id: int
+    name: str
+    image_url: str | None
+    unit: str
+    category_name: str
+    is_active: bool
+    is_combo: bool
+    initial_stock: Decimal
+    purchased: Decimal
+    adjusted: Decimal
+    sold: Decimal
+    sold_in_combos: Decimal
+    internal_use: Decimal
+    damaged: Decimal
+    missing: Decimal
+    final_stock: Decimal
+    other_exits: list[StockExit]
+
+
+class StockReportGroup(BaseModel):
+    name: str
+    products: list[StockReportProduct]
+
+
+class StockReport(BaseModel):
+    start_date: date
+    end_date: date
+    groups: list[StockReportGroup]

@@ -1,0 +1,312 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
+import { Download, Package, Search, SearchX } from "lucide-react";
+import { AdminPage } from "@/components/admin-page";
+import { apiUrl, userFacingError } from "@/lib/api";
+import { downloadExcel } from "@/lib/excel";
+
+type Unit = "KG" | "ML" | "UNIT" | "PAQUETE";
+type ExitType = "INTERNAL_USE" | "DAMAGE" | "MISSING";
+type StockExit = { movement_type: ExitType; quantity: string; observation: string | null; user_name: string | null; created_at: string };
+type ReportProduct = {
+  product_id: number;
+  name: string;
+  image_url: string | null;
+  unit: Unit;
+  category_name: string;
+  is_active: boolean;
+  is_combo: boolean;
+  initial_stock: string;
+  purchased: string;
+  adjusted: string;
+  sold: string;
+  sold_in_combos: string;
+  internal_use: string;
+  damaged: string;
+  missing: string;
+  final_stock: string;
+  other_exits: StockExit[];
+};
+type ReportGroup = { name: string; products: ReportProduct[] };
+type StockReport = { start_date: string; end_date: string; groups: ReportGroup[] };
+type Preset = "today" | "yesterday" | "week" | "month";
+
+const unitLabels: Record<Unit, string> = { KG: "kg", ML: "ml", UNIT: "und", PAQUETE: "paq" };
+const exitLabels: Record<ExitType, string> = { INTERNAL_USE: "Uso interno", DAMAGE: "Daño o pérdida", MISSING: "Desaparecido" };
+const exitStyles: Record<ExitType, string> = {
+  INTERNAL_USE: "border-sky-200 bg-sky-50 text-sky-800",
+  DAMAGE: "border-red-200 bg-red-50 text-red-700",
+  MISSING: "border-amber-200 bg-amber-50 text-amber-800",
+};
+const presetLabels: Record<Preset, string> = { today: "Hoy", yesterday: "Ayer", week: "Últimos 7 días", month: "Este mes" };
+
+const bogotaDate = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(date);
+const shiftDays = (isoDate: string, days: number) => {
+  const date = new Date(`${isoDate}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+function presetRange(preset: Preset): [string, string] {
+  const today = bogotaDate(new Date());
+  if (preset === "yesterday") return [shiftDays(today, -1), shiftDays(today, -1)];
+  if (preset === "week") return [shiftDays(today, -6), today];
+  if (preset === "month") return [`${today.slice(0, 8)}01`, today];
+  return [today, today];
+}
+
+const quantity = (value: string | number, unit: Unit) => {
+  const parsed = Number(value);
+  const whole = unit === "UNIT" || unit === "PAQUETE";
+  return new Intl.NumberFormat("es-CO", { maximumFractionDigits: whole ? 0 : 3 }).format(parsed);
+};
+const otherExitsTotal = (product: ReportProduct) => Number(product.internal_use) + Number(product.damaged) + Number(product.missing);
+const dateTimeLabel = (value: string) =>
+  new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+const longDate = (isoDate: string) =>
+  new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${isoDate}T12:00:00Z`));
+
+const imageUrl = (path?: string | null) => {
+  if (!path?.trim()) return null;
+  const trimmedPath = path.trim();
+  if (/^https?:\/\//i.test(trimmedPath)) return trimmedPath;
+  try {
+    const baseUrl = apiUrl.replace("/api/v1", "");
+    const candidate = trimmedPath.startsWith("/") ? `${baseUrl}${trimmedPath}` : `${baseUrl}/${trimmedPath}`;
+    new URL(candidate);
+    return candidate;
+  } catch {
+    return null;
+  }
+};
+
+export default function InventoryPage() {
+  const [preset, setPreset] = useState<Preset | null>("today");
+  const [startDate, setStartDate] = useState(() => presetRange("today")[0]);
+  const [endDate, setEndDate] = useState(() => presetRange("today")[1]);
+  const [result, setResult] = useState<{ key: string; report?: StockReport; error?: string } | null>(null);
+  const [activeGroup, setActiveGroup] = useState("");
+  const [search, setSearch] = useState("");
+  const requestKey = `${startDate}|${endDate}`;
+  const invalidRange = Boolean(startDate && endDate && endDate < startDate);
+
+  useEffect(() => {
+    if (!startDate || !endDate || endDate < startDate) return;
+    const key = `${startDate}|${endDate}`;
+    let cancelled = false;
+    const token = sessionStorage.getItem("coffee_gosen_access_token");
+    fetch(`${apiUrl}/inventory/report?start_date=${startDate}&end_date=${endDate}`, { headers: token ? { Authorization: `Bearer ${token}` } : undefined })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "No fue posible cargar el inventario.");
+        return body as StockReport;
+      })
+      .then((report) => { if (!cancelled) setResult({ key, report }); })
+      .catch((requestError: Error) => {
+        if (!cancelled) setResult({ key, error: userFacingError(requestError, "No fue posible cargar el inventario. Revisa tu conexión e inténtalo de nuevo.") });
+      });
+    return () => { cancelled = true; };
+  }, [startDate, endDate]);
+
+  // Mientras llega el periodo nuevo se sigue mostrando el anterior, atenuado.
+  const loading = !invalidRange && result?.key !== requestKey;
+  const report = result?.report ?? null;
+  const error = result?.key === requestKey ? result.error ?? "" : "";
+
+  const groups = useMemo(() => report?.groups ?? [], [report]);
+  const currentGroup = groups.find((group) => group.name === activeGroup) ?? groups[0];
+  const visibleProducts = (currentGroup?.products ?? []).filter((product) => product.name.toLowerCase().includes(search.trim().toLowerCase()));
+
+  function choosePreset(next: Preset) {
+    const [start, end] = presetRange(next);
+    setPreset(next);
+    setStartDate(start);
+    setEndDate(end);
+  }
+
+  function exportReport() {
+    if (!report) return;
+    downloadExcel(
+      groups.flatMap((group) => group.products.map((product) => ({
+        Apartado: group.name,
+        Producto: product.name,
+        Unidad: unitLabels[product.unit],
+        "Inició con": Number(product.initial_stock),
+        Compras: Number(product.purchased),
+        "Ajustes a mano": Number(product.adjusted),
+        Vendidos: Number(product.sold),
+        "Vendidos en combos": Number(product.sold_in_combos),
+        "Uso interno": Number(product.internal_use),
+        "Daños o pérdidas": Number(product.damaged),
+        Desaparecidos: Number(product.missing),
+        "Terminó con": Number(product.final_stock),
+        "Motivos de otras salidas": product.other_exits
+          .map((exit) => `${exitLabels[exit.movement_type]} ${quantity(exit.quantity, product.unit)}: ${exit.observation || "sin motivo"}`)
+          .join(" | "),
+      }))),
+      `inventario-${report.start_date}${report.end_date !== report.start_date ? `-a-${report.end_date}` : ""}.xlsx`,
+      "Inventario",
+    );
+  }
+
+  return (
+    <AdminPage title="Inventario" description="Con cuánto empezó y terminó cada producto en el periodo, cuánto se vendió y por qué salió lo demás.">
+      <div className="border border-[var(--line)] bg-white p-4 sm:p-5">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Periodo">
+          {(Object.keys(presetLabels) as Preset[]).map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => choosePreset(option)}
+              aria-pressed={preset === option}
+              className={`min-h-10 rounded-full border px-4 text-sm font-semibold transition-colors ${preset === option ? "border-[var(--blue-main)] bg-[var(--blue-main)] text-white" : "border-[var(--line)] bg-white text-[var(--muted)] hover:text-[var(--ink)]"}`}
+            >
+              {presetLabels[option]}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.4fr_auto] lg:items-end">
+          <label className="block text-sm font-semibold">
+            Desde
+            <input type="date" value={startDate} max={endDate || undefined} onChange={(event) => { setPreset(null); setStartDate(event.target.value); }} className="mt-2 min-h-11 w-full border border-[var(--line)] px-3 font-normal" />
+          </label>
+          <label className="block text-sm font-semibold">
+            Hasta
+            <input type="date" value={endDate} min={startDate || undefined} onChange={(event) => { setPreset(null); setEndDate(event.target.value); }} className="mt-2 min-h-11 w-full border border-[var(--line)] px-3 font-normal" />
+          </label>
+          <label className="block text-sm font-semibold">
+            Buscar producto
+            <span className="relative mt-2 block">
+              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Ej. tinto" className="min-h-11 w-full border border-[var(--line)] pl-9 pr-3 font-normal" />
+            </span>
+          </label>
+          <button type="button" onClick={exportReport} disabled={!report || loading} className="inline-flex min-h-11 items-center justify-center gap-2 border border-[var(--line)] bg-white px-4 text-sm font-semibold text-[var(--blue-main)] disabled:opacity-50">
+            <Download size={16} /> Descargar Excel
+          </button>
+        </div>
+        {invalidRange && <p role="alert" className="mt-3 text-sm text-red-700">La fecha “Hasta” no puede ser anterior a “Desde”.</p>}
+      </div>
+
+      {report && !invalidRange && (
+        <p className="mt-6 text-sm text-[var(--muted)]">
+          {report.start_date === report.end_date ? `Movimientos del ${longDate(report.start_date)}.` : `Movimientos del ${longDate(report.start_date)} al ${longDate(report.end_date)}.`}
+          {" "}“Inició con” es el stock al abrir el primer día y “Terminó con” al cerrar el último.
+        </p>
+      )}
+
+      {error && <p role="alert" className="mt-6 border border-red-200 bg-red-50 p-5 text-sm text-red-700">{error}</p>}
+
+      {groups.length > 0 && (
+        <div className="mt-6 flex flex-wrap gap-2 border-b border-[var(--line)]" role="tablist" aria-label="Apartados">
+          {groups.map((group) => {
+            const selected = group.name === currentGroup?.name;
+            return (
+              <button
+                key={group.name}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveGroup(group.name)}
+                className={`min-h-11 border-b-2 px-4 text-sm font-semibold ${selected ? "border-[var(--blue-main)] text-[var(--blue-main)]" : "border-transparent text-[var(--muted)]"}`}
+              >
+                {group.name} <span className="font-normal">({group.products.length})</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {loading && !report && <p className="mt-6 border border-[var(--line)] bg-white p-5 text-sm text-[var(--muted)]">Cargando inventario...</p>}
+
+      {!loading && !error && report && visibleProducts.length === 0 && (
+        <div className="mt-6 grid place-items-center gap-2 border border-dashed border-[var(--line)] bg-white p-10 text-center text-sm text-[var(--muted)]">
+          <SearchX size={22} />
+          {search.trim() ? `Ningún producto de ${currentGroup?.name ?? "este apartado"} coincide con “${search.trim()}”.` : "Todavía no hay productos. Créalos en Productos y aparecerán aquí."}
+        </div>
+      )}
+
+      <div className={`mt-6 grid gap-4 2xl:grid-cols-2 ${loading ? "opacity-60" : ""}`}>
+        {visibleProducts.map((product) => (
+          <ProductStockCard key={product.product_id} product={product} showCategory={currentGroup?.name === "Cafetería"} />
+        ))}
+      </div>
+    </AdminPage>
+  );
+}
+
+function ProductStockCard({ product, showCategory }: { product: ReportProduct; showCategory: boolean }) {
+  const photo = imageUrl(product.image_url);
+  const others = otherExitsTotal(product);
+  const adjusted = Number(product.adjusted);
+  const inCombos = Number(product.sold_in_combos);
+  const unit = unitLabels[product.unit];
+
+  return (
+    <article className="border border-[var(--line)] bg-white p-5">
+      <div className="flex items-center gap-3">
+        {photo ? (
+          <Image src={photo} alt={product.name} width={64} height={64} unoptimized className="size-16 shrink-0 rounded-2xl border border-[var(--line)] bg-[var(--canvas)] object-contain p-1" />
+        ) : (
+          <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-[var(--blue-light)]"><Package size={24} className="text-[var(--blue-main)]" /></span>
+        )}
+        <div className="min-w-0">
+          <h3 className="truncate text-lg font-bold">{product.name}</h3>
+          <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+            {showCategory && <span>{product.category_name}</span>}
+            <span>Medido en {unit}</span>
+            {product.is_combo && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">Combo</span>}
+            {!product.is_active && <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-semibold text-slate-600">Deshabilitado</span>}
+          </p>
+        </div>
+      </div>
+
+      <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="rounded-xl border border-[var(--line)] p-3">
+          <dt className="text-xs text-[var(--muted)]">Inició con</dt>
+          <dd className="mt-1 text-xl font-bold">{quantity(product.initial_stock, product.unit)}</dd>
+        </div>
+        <div className="rounded-xl bg-[var(--canvas)] p-3">
+          <dt className="text-xs text-[var(--muted)]">Compras</dt>
+          <dd className="mt-1 text-base font-semibold">{Number(product.purchased) > 0 ? `+${quantity(product.purchased, product.unit)}` : "0"}</dd>
+        </div>
+        <div className="rounded-xl bg-[var(--canvas)] p-3">
+          <dt className="text-xs text-[var(--muted)]">Vendidos</dt>
+          <dd className="mt-1 text-base font-semibold">{Number(product.sold) > 0 ? `−${quantity(product.sold, product.unit)}` : "0"}</dd>
+          {inCombos > 0 && <dd className="mt-0.5 text-xs text-[var(--muted)]">{quantity(inCombos, product.unit)} en combos</dd>}
+        </div>
+        <div className={`rounded-xl p-3 ${others > 0 ? "bg-amber-50" : "bg-[var(--canvas)]"}`}>
+          <dt className="text-xs text-[var(--muted)]">Otras salidas</dt>
+          <dd className={`mt-1 text-base font-semibold ${others > 0 ? "text-amber-800" : ""}`}>{others > 0 ? `−${quantity(others, product.unit)}` : "0"}</dd>
+        </div>
+        <div className="col-span-2 rounded-xl border-2 border-[var(--blue-main)] p-3 sm:col-span-1">
+          <dt className="text-xs text-[var(--muted)]">Terminó con</dt>
+          <dd className="mt-1 text-xl font-bold text-[var(--blue-main)]">{quantity(product.final_stock, product.unit)}</dd>
+        </div>
+      </dl>
+
+      {adjusted !== 0 && (
+        <p className="mt-3 text-xs text-[var(--muted)]">
+          Incluye un ajuste a mano de {adjusted > 0 ? "+" : "−"}{quantity(Math.abs(adjusted), product.unit)} {unit} (stock corregido o producto recién creado).
+        </p>
+      )}
+
+      {product.other_exits.length > 0 && (
+        <div className="mt-4 border-t border-[var(--line)] pt-4">
+          <h4 className="text-sm font-semibold">Por qué salieron las otras {quantity(others, product.unit)} {unit}</h4>
+          <ul className="mt-3 space-y-2">
+            {product.other_exits.map((exit, index) => (
+              <li key={`${exit.created_at}-${index}`} className="flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
+                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${exitStyles[exit.movement_type]}`}>{exitLabels[exit.movement_type]}</span>
+                <strong className="shrink-0">{quantity(exit.quantity, product.unit)} {unit}</strong>
+                <span className="min-w-0 flex-1">{exit.observation?.trim() || "Sin motivo escrito"}</span>
+                <span className="w-full text-xs text-[var(--muted)] sm:w-auto">{dateTimeLabel(exit.created_at)}{exit.user_name ? `, ${exit.user_name}` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </article>
+  );
+}

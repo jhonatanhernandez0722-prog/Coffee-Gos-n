@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, BarChart3, CircleDollarSign, Coffee, CreditCard, HandCoins, LayoutDashboard, LogOut, Menu, Package, Palette, QrCode, ReceiptText, Scale, ShoppingBag, UserRound, Users, Volume2, WalletCards } from "lucide-react";
+import { ArrowLeft, BarChart3, CircleDollarSign, ClipboardList, Coffee, CreditCard, HandCoins, LayoutDashboard, LogOut, Menu, Package, Palette, QrCode, ReceiptText, Scale, ShoppingBag, UserRound, Users, Volume2, WalletCards } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { apiUrl } from "@/lib/api";
 import { NavDrawer } from "@/components/nav-drawer";
@@ -13,6 +13,7 @@ const accessByRoute: Record<string, RouteItem> = {
   "/dashboard": { key: "dashboard", label: "Resumen", href: "/dashboard", icon: LayoutDashboard },
   "/comanda": { key: "comanda", label: "Ventas", href: "/comanda", icon: ShoppingBag },
   "/productos": { key: "productos", label: "Productos", href: "/productos", icon: Package },
+  "/inventario": { key: "productos", label: "Inventario", href: "/inventario", icon: ClipboardList },
   "/clientes": { key: "clientes", label: "Clientes", href: "/clientes", icon: Users },
   "/creditos": { key: "creditos", label: "Créditos", href: "/creditos", icon: CreditCard },
   "/movimientos": { key: "movimientos", label: "Movimientos", href: "/movimientos", icon: ReceiptText },

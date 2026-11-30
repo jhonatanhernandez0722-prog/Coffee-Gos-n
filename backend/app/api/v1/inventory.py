@@ -1,15 +1,16 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.v1.dependencies import get_current_user
 from app.api.v1.sales import create_sale
+from app.core.business_time import business_day_bounds, business_today
 from app.core.permissions import require_section
 from app.db.session import get_db
-from app.models import ExpenseCategory, FinancialMovement, InventoryMovement, Product, ProductDisappearance, User
+from app.models import Category, ExpenseCategory, FinancialMovement, InventoryMovement, Product, ProductDisappearance, User
 from app.schemas.inventory import (
     DamageCreate,
     DisappearanceCreate,
@@ -18,6 +19,10 @@ from app.schemas.inventory import (
     InternalUseCreate,
     InventorySummary,
     PurchaseCreate,
+    StockExit,
+    StockReport,
+    StockReportGroup,
+    StockReportProduct,
 )
 from app.schemas.catalog import ProductResponse
 from app.schemas.sales import SaleCreate, SaleItemCreate
@@ -202,6 +207,111 @@ def aseo_summary(
     consumed_units = database.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity), 0)).join(Product, Product.id == InventoryMovement.product_id).where(InventoryMovement.movement_type == "INTERNAL_USE", Product.is_saleable.is_(False))) or Decimal("0")
     consumed_value = database.scalar(select(func.coalesce(func.sum(InventoryMovement.quantity * Product.acquisition_cost), 0)).join(Product, Product.id == InventoryMovement.product_id).where(InventoryMovement.movement_type == "INTERNAL_USE", Product.is_saleable.is_(False))) or Decimal("0")
     return InventorySummary(product_count=len(products), total_units=sum((product.stock for product in products), Decimal("0")), stock_value=sum((product.stock * product.acquisition_cost for product in products), Decimal("0")), consumed_units=consumed_units, consumed_value=consumed_value)
+
+
+STOCK_REPORT_GROUP_ORDER = ["Cafetería", "Insumos", "Aseo", "Desechables", "Gosen Limpieza"]
+OTHER_EXIT_TYPES = ("INTERNAL_USE", "DAMAGE", "MISSING")
+
+
+@router.get("/report", response_model=StockReport)
+def stock_report(
+    start_date: date | None = None,
+    end_date: date | None = None,
+    database: Session = Depends(get_db),
+    _: User = Depends(require_section("productos")),
+) -> StockReport:
+    start_date = start_date or business_today()
+    end_date = end_date or start_date
+    if end_date < start_date:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="La fecha final no puede ser anterior a la inicial")
+    period_start = business_day_bounds(start_date)[0]
+    period_end = business_day_bounds(end_date)[1]
+
+    # Entradas suman y todo lo demás resta; los ajustes guardan su propio signo.
+    signed_quantity = case((InventoryMovement.movement_type.in_(("PURCHASE", "ADJUSTMENT")), InventoryMovement.quantity), else_=-InventoryMovement.quantity)
+    changes_after_period = dict(database.execute(
+        select(InventoryMovement.product_id, func.sum(signed_quantity))
+        .where(InventoryMovement.created_at >= period_end)
+        .group_by(InventoryMovement.product_id)
+    ).all())
+    in_period = (InventoryMovement.created_at >= period_start) & (InventoryMovement.created_at < period_end)
+    totals: dict[int, dict[str, Decimal]] = {}
+    for product_id, movement_type, quantity in database.execute(
+        select(InventoryMovement.product_id, InventoryMovement.movement_type, func.sum(InventoryMovement.quantity))
+        .where(in_period)
+        .group_by(InventoryMovement.product_id, InventoryMovement.movement_type)
+    ).all():
+        totals.setdefault(product_id, {})[movement_type] = quantity
+
+    sold_in_combos = dict(database.execute(
+        select(InventoryMovement.product_id, func.sum(InventoryMovement.quantity))
+        .where(in_period, InventoryMovement.movement_type == "SALE", InventoryMovement.source_combo_product_id.is_not(None))
+        .group_by(InventoryMovement.product_id)
+    ).all())
+
+    exits: dict[int, list[StockExit]] = {}
+    for movement, user_name in database.execute(
+        select(InventoryMovement, User.full_name)
+        .outerjoin(User, User.id == InventoryMovement.user_id)
+        .where(in_period, InventoryMovement.movement_type.in_(OTHER_EXIT_TYPES))
+        .order_by(InventoryMovement.created_at)
+    ).all():
+        exits.setdefault(movement.product_id, []).append(StockExit(
+            movement_type=movement.movement_type,
+            quantity=movement.quantity,
+            observation=movement.observation,
+            user_name=user_name,
+            created_at=movement.created_at,
+        ))
+
+    products = database.execute(
+        select(Product, Category.name)
+        .join(Category, Category.id == Product.category_id)
+        .where(Product.is_active.is_(True) | Product.id.in_(totals.keys()))
+        .order_by(Product.name)
+    ).all()
+    groups: dict[str, list[StockReportProduct]] = {}
+    zero = Decimal("0")
+    for product, category_name in products:
+        moved = totals.get(product.id, {})
+        purchased = moved.get("PURCHASE", zero)
+        adjusted = moved.get("ADJUSTMENT", zero)
+        sold = moved.get("SALE", zero)
+        internal_use = moved.get("INTERNAL_USE", zero)
+        damaged = moved.get("DAMAGE", zero)
+        missing = moved.get("MISSING", zero)
+        final_stock = product.stock - changes_after_period.get(product.id, zero)
+        initial_stock = final_stock - purchased - adjusted + sold + internal_use + damaged + missing
+        group_name = "Cafetería" if product.is_saleable else category_name.strip()
+        groups.setdefault(group_name, []).append(StockReportProduct(
+            product_id=product.id,
+            name=product.name,
+            image_url=product.image_url,
+            unit=product.unit,
+            category_name=category_name,
+            is_active=product.is_active,
+            is_combo=product.is_combo,
+            initial_stock=initial_stock,
+            purchased=purchased,
+            adjusted=adjusted,
+            sold=sold,
+            sold_in_combos=sold_in_combos.get(product.id, zero),
+            internal_use=internal_use,
+            damaged=damaged,
+            missing=missing,
+            final_stock=final_stock,
+            other_exits=exits.get(product.id, []),
+        ))
+
+    def group_position(name: str) -> tuple[int, str]:
+        known = next((index for index, wanted in enumerate(STOCK_REPORT_GROUP_ORDER) if wanted.lower() == name.lower()), len(STOCK_REPORT_GROUP_ORDER))
+        return known, name.lower()
+
+    return StockReport(
+        start_date=start_date,
+        end_date=end_date,
+        groups=[StockReportGroup(name=name, products=groups[name]) for name in sorted(groups, key=group_position)],
+    )
 
 
 def disappearance_rows(database: Session, status_filter: str | None) -> list[DisappearanceRow]:

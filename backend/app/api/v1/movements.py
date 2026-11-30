@@ -188,6 +188,8 @@ def update_inventory_movement(
         raise HTTPException(status_code=409, detail="Las desapariciones se resuelven desde Productos > Desaparecidos")
     if movement.sale_id:
         raise HTTPException(status_code=409, detail="Los movimientos de una venta no se pueden editar individualmente")
+    if movement.movement_type == "ADJUSTMENT" and movement.quantity < 0:
+        raise HTTPException(status_code=409, detail="Este ajuste bajó el stock. Para corregirlo, edita el stock del producto en Productos")
 
     product = database.get(Product, movement.product_id)
     if product is None:
