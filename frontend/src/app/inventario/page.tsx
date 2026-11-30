@@ -52,8 +52,24 @@ const quantity = (value: string | number, unit: Unit) => {
   const whole = unit === "UNIT" || unit === "PAQUETE";
   return new Intl.NumberFormat("es-CO", { maximumFractionDigits: whole ? 0 : 3 }).format(parsed);
 };
-const otherExitsTotal = (product: ReportProduct) =>
-  Number(product.internal_use) + Number(product.damaged) + Number(product.missing) + Number(product.unrecorded_exits);
+type MovementFilter = "all" | "sold" | "exits" | "purchased" | "still";
+const movementFilters: { value: MovementFilter; label: string; empty: string }[] = [
+  { value: "all", label: "Todos", empty: "" },
+  { value: "sold", label: "Vendidos", empty: "No se vendió ningún producto de este apartado ese día." },
+  { value: "exits", label: "Otras salidas", empty: "Ese día no salió ningún producto de este apartado por uso interno, daño o desaparición." },
+  { value: "purchased", label: "Compras", empty: "Ese día no se compró ningún producto de este apartado." },
+  { value: "still", label: "Sin movimiento", empty: "Todos los productos de este apartado tuvieron movimiento ese día." },
+];
+const matchesFilter = (product: ReportProduct, filter: MovementFilter) => {
+  if (filter === "sold") return Number(product.sold) > 0;
+  if (filter === "exits") return otherExitsTotal(product) > 0;
+  if (filter === "purchased") return Number(product.purchased) > 0;
+  if (filter === "still") return Number(product.sold) === 0 && Number(product.purchased) === 0 && Number(product.adjusted) === 0 && otherExitsTotal(product) === 0;
+  return true;
+};
+function otherExitsTotal(product: ReportProduct) {
+  return Number(product.internal_use) + Number(product.damaged) + Number(product.missing) + Number(product.unrecorded_exits);
+}
 const dateTimeLabel = (value: string) =>
   new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 const longDate = (isoDate: string) =>
@@ -79,6 +95,7 @@ export default function InventoryPage() {
   const [result, setResult] = useState<{ key: string; report?: StockReport; error?: string } | null>(null);
   const [activeGroup, setActiveGroup] = useState("");
   const [search, setSearch] = useState("");
+  const [movementFilter, setMovementFilter] = useState<MovementFilter>("all");
 
   useEffect(() => {
     if (!day) return;
@@ -104,12 +121,13 @@ export default function InventoryPage() {
 
   const groups = useMemo(() => report?.groups ?? [], [report]);
   const currentGroup = groups.find((group) => group.name === activeGroup) ?? groups[0];
-  const visibleProducts = (currentGroup?.products ?? []).filter((product) => product.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const visibleProducts = (currentGroup?.products ?? []).filter((product) => matchesFilter(product, movementFilter) && product.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const filterCount = (filter: MovementFilter) => (currentGroup?.products ?? []).filter((product) => matchesFilter(product, filter)).length;
 
   function exportReport() {
     if (!report) return;
     downloadExcel(
-      groups.flatMap((group) => group.products.map((product) => ({
+      groups.flatMap((group) => group.products.filter((product) => matchesFilter(product, movementFilter)).map((product) => ({
         Apartado: group.name,
         Producto: product.name,
         Unidad: unitLabels[product.unit],
@@ -128,7 +146,7 @@ export default function InventoryPage() {
           .join(" | "),
         "Cifras aproximadas": product.is_estimated ? "Sí" : "No",
       }))),
-      `inventario-${report.start_date}.xlsx`,
+      `inventario-${report.start_date}${movementFilter === "all" ? "" : `-${movementFilter}`}.xlsx`,
       "Inventario",
     );
   }
@@ -194,10 +212,27 @@ export default function InventoryPage() {
                 onClick={() => setActiveGroup(group.name)}
                 className={`min-h-11 border-b-2 px-4 text-sm font-semibold ${selected ? "border-[var(--blue-main)] text-[var(--blue-main)]" : "border-transparent text-[var(--muted)]"}`}
               >
-                {group.name} <span className="font-normal">({group.products.length})</span>
+                {group.name} <span className="font-normal">({group.products.filter((product) => matchesFilter(product, movementFilter)).length})</span>
               </button>
             );
           })}
+        </div>
+      )}
+
+      {groups.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por movimiento">
+          <span className="mr-1 text-sm font-semibold text-[var(--muted)]">Mostrar</span>
+          {movementFilters.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => setMovementFilter(option.value)}
+              aria-pressed={movementFilter === option.value}
+              className={`min-h-9 rounded-full border px-3.5 text-sm font-semibold transition-colors ${movementFilter === option.value ? "border-[var(--ink)] bg-[var(--ink)] text-white" : "border-[var(--line)] bg-white text-[var(--muted)] hover:text-[var(--ink)]"}`}
+            >
+              {option.label} <span className="font-normal opacity-80">{filterCount(option.value)}</span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -206,7 +241,11 @@ export default function InventoryPage() {
       {!loading && !error && report && visibleProducts.length === 0 && (
         <div className="mt-6 grid place-items-center gap-2 border border-dashed border-[var(--line)] bg-white p-10 text-center text-sm text-[var(--muted)]">
           <SearchX size={22} />
-          {search.trim() ? `Ningún producto de ${currentGroup?.name ?? "este apartado"} coincide con “${search.trim()}”.` : "Todavía no hay productos. Créalos en Productos y aparecerán aquí."}
+          {search.trim()
+            ? `Ningún producto de ${currentGroup?.name ?? "este apartado"} coincide con “${search.trim()}”.`
+            : movementFilter !== "all"
+              ? movementFilters.find((option) => option.value === movementFilter)?.empty
+              : "Todavía no hay productos. Créalos en Productos y aparecerán aquí."}
         </div>
       )}
 
