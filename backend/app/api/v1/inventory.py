@@ -282,6 +282,14 @@ def stock_report(
         missing = moved.get("MISSING", zero)
         final_stock = product.stock - changes_after_period.get(product.id, zero)
         initial_stock = final_stock - purchased - adjusted + sold + internal_use + damaged + missing
+        # Un stock negativo significa que alguien bajó el stock a mano antes de que esas correcciones
+        # quedaran registradas. Si la corrección fue después del periodo, ambas cifras se quedaron cortas;
+        # si fue dentro, lo que falta es una salida sin registrar. Así ninguna cifra baja de cero y todo cuadra.
+        later_shortfall = max(zero, -final_stock)
+        initial_stock += later_shortfall
+        final_stock += later_shortfall
+        unrecorded = min(zero, initial_stock)
+        initial_stock -= unrecorded
         group_name = "Cafetería" if product.is_saleable else category_name.strip()
         groups.setdefault(group_name, []).append(StockReportProduct(
             product_id=product.id,
@@ -300,6 +308,8 @@ def stock_report(
             damaged=damaged,
             missing=missing,
             final_stock=final_stock,
+            unrecorded_exits=-unrecorded,
+            is_estimated=later_shortfall > 0 or unrecorded < 0,
             other_exits=exits.get(product.id, []),
         ))
 

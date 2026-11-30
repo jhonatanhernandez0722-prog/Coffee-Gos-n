@@ -98,6 +98,8 @@ class StockReportProduct(BaseModel):
     damaged: Decimal
     missing: Decimal
     final_stock: Decimal
+    unrecorded_exits: Decimal
+    is_estimated: bool
     other_exits: list[StockExit]
 
 

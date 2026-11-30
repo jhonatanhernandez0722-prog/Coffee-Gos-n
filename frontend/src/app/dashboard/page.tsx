@@ -22,6 +22,7 @@ import {
   LogOut,
   Menu,
   Package,
+  ClipboardList,
   Palette,
   QrCode,
   ReceiptText,
@@ -142,6 +143,7 @@ const navigation = [
     icon: Package,
     permission: "productos",
   },
+  { label: "Inventario", href: "/inventario", icon: ClipboardList, permission: "productos" },
   { label: "Clientes", href: "/clientes", icon: Users, permission: "clientes" },
   {
     label: "Créditos",

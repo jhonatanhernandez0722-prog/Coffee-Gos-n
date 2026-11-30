@@ -27,6 +27,8 @@ type ReportProduct = {
   damaged: string;
   missing: string;
   final_stock: string;
+  unrecorded_exits: string;
+  is_estimated: boolean;
   other_exits: StockExit[];
 };
 type ReportGroup = { name: string; products: ReportProduct[] };
@@ -61,7 +63,8 @@ const quantity = (value: string | number, unit: Unit) => {
   const whole = unit === "UNIT" || unit === "PAQUETE";
   return new Intl.NumberFormat("es-CO", { maximumFractionDigits: whole ? 0 : 3 }).format(parsed);
 };
-const otherExitsTotal = (product: ReportProduct) => Number(product.internal_use) + Number(product.damaged) + Number(product.missing);
+const otherExitsTotal = (product: ReportProduct) =>
+  Number(product.internal_use) + Number(product.damaged) + Number(product.missing) + Number(product.unrecorded_exits);
 const dateTimeLabel = (value: string) =>
   new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 const longDate = (isoDate: string) =>
@@ -140,10 +143,12 @@ export default function InventoryPage() {
         "Uso interno": Number(product.internal_use),
         "Daños o pérdidas": Number(product.damaged),
         Desaparecidos: Number(product.missing),
+        "Salidas sin registrar": Number(product.unrecorded_exits),
         "Terminó con": Number(product.final_stock),
         "Motivos de otras salidas": product.other_exits
           .map((exit) => `${exitLabels[exit.movement_type]} ${quantity(exit.quantity, product.unit)}: ${exit.observation || "sin motivo"}`)
           .join(" | "),
+        "Cifras aproximadas": product.is_estimated ? "Sí" : "No",
       }))),
       `inventario-${report.start_date}${report.end_date !== report.start_date ? `-a-${report.end_date}` : ""}.xlsx`,
       "Inventario",
@@ -241,6 +246,7 @@ function ProductStockCard({ product, showCategory }: { product: ReportProduct; s
   const others = otherExitsTotal(product);
   const adjusted = Number(product.adjusted);
   const inCombos = Number(product.sold_in_combos);
+  const unrecorded = Number(product.unrecorded_exits);
   const unit = unitLabels[product.unit];
 
   return (
@@ -269,16 +275,16 @@ function ProductStockCard({ product, showCategory }: { product: ReportProduct; s
         </div>
         <div className="rounded-xl bg-[var(--canvas)] p-3">
           <dt className="text-xs text-[var(--muted)]">Compras</dt>
-          <dd className="mt-1 text-base font-semibold">{Number(product.purchased) > 0 ? `+${quantity(product.purchased, product.unit)}` : "0"}</dd>
+          <dd className="mt-1 text-base font-semibold">{quantity(product.purchased, product.unit)}</dd>
         </div>
         <div className="rounded-xl bg-[var(--canvas)] p-3">
           <dt className="text-xs text-[var(--muted)]">Vendidos</dt>
-          <dd className="mt-1 text-base font-semibold">{Number(product.sold) > 0 ? `−${quantity(product.sold, product.unit)}` : "0"}</dd>
+          <dd className="mt-1 text-base font-semibold">{quantity(product.sold, product.unit)}</dd>
           {inCombos > 0 && <dd className="mt-0.5 text-xs text-[var(--muted)]">{quantity(inCombos, product.unit)} en combos</dd>}
         </div>
         <div className={`rounded-xl p-3 ${others > 0 ? "bg-amber-50" : "bg-[var(--canvas)]"}`}>
           <dt className="text-xs text-[var(--muted)]">Otras salidas</dt>
-          <dd className={`mt-1 text-base font-semibold ${others > 0 ? "text-amber-800" : ""}`}>{others > 0 ? `−${quantity(others, product.unit)}` : "0"}</dd>
+          <dd className={`mt-1 text-base font-semibold ${others > 0 ? "text-amber-800" : ""}`}>{quantity(others, product.unit)}</dd>
         </div>
         <div className="col-span-2 rounded-xl border-2 border-[var(--blue-main)] p-3 sm:col-span-1">
           <dt className="text-xs text-[var(--muted)]">Terminó con</dt>
@@ -288,11 +294,18 @@ function ProductStockCard({ product, showCategory }: { product: ReportProduct; s
 
       {adjusted !== 0 && (
         <p className="mt-3 text-xs text-[var(--muted)]">
-          Incluye un ajuste a mano de {adjusted > 0 ? "+" : "−"}{quantity(Math.abs(adjusted), product.unit)} {unit} (stock corregido o producto recién creado).
+          {adjusted > 0
+            ? `Entraron ${quantity(adjusted, product.unit)} ${unit} más por un ajuste a mano (stock corregido o producto recién creado).`
+            : `Salieron ${quantity(Math.abs(adjusted), product.unit)} ${unit} más por un ajuste a mano del stock.`}
+        </p>
+      )}
+      {product.is_estimated && (
+        <p className="mt-3 border border-amber-200 bg-amber-50 p-2.5 text-xs leading-5 text-amber-900">
+          Cifras aproximadas: el stock de este producto se corrigió a mano antes de que el sistema guardara esas correcciones.
         </p>
       )}
 
-      {product.other_exits.length > 0 && (
+      {(product.other_exits.length > 0 || unrecorded > 0) && (
         <div className="mt-4 border-t border-[var(--line)] pt-4">
           <h4 className="text-sm font-semibold">Por qué salieron las otras {quantity(others, product.unit)} {unit}</h4>
           <ul className="mt-3 space-y-2">
@@ -304,6 +317,13 @@ function ProductStockCard({ product, showCategory }: { product: ReportProduct; s
                 <span className="w-full text-xs text-[var(--muted)] sm:w-auto">{dateTimeLabel(exit.created_at)}{exit.user_name ? `, ${exit.user_name}` : ""}</span>
               </li>
             ))}
+            {unrecorded > 0 && (
+              <li className="flex flex-wrap items-start gap-x-3 gap-y-1 text-sm">
+                <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700">Sin registrar</span>
+                <strong className="shrink-0">{quantity(unrecorded, product.unit)} {unit}</strong>
+                <span className="min-w-0 flex-1">El stock se bajó a mano sin dejar registro del motivo</span>
+              </li>
+            )}
           </ul>
         </div>
       )}
