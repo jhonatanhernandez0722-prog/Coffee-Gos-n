@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import { Download, Package, Search, SearchX } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Package, Search, SearchX } from "lucide-react";
 import { AdminPage } from "@/components/admin-page";
 import { apiUrl, userFacingError } from "@/lib/api";
 import { downloadExcel } from "@/lib/excel";
@@ -33,8 +33,6 @@ type ReportProduct = {
 };
 type ReportGroup = { name: string; products: ReportProduct[] };
 type StockReport = { start_date: string; end_date: string; groups: ReportGroup[] };
-type Preset = "today" | "yesterday" | "week" | "month";
-
 const unitLabels: Record<Unit, string> = { KG: "kg", ML: "ml", UNIT: "und", PAQUETE: "paq" };
 const exitLabels: Record<ExitType, string> = { INTERNAL_USE: "Uso interno", DAMAGE: "Daño o pérdida", MISSING: "Desaparecido" };
 const exitStyles: Record<ExitType, string> = {
@@ -42,7 +40,6 @@ const exitStyles: Record<ExitType, string> = {
   DAMAGE: "border-red-200 bg-red-50 text-red-700",
   MISSING: "border-amber-200 bg-amber-50 text-amber-800",
 };
-const presetLabels: Record<Preset, string> = { today: "Hoy", yesterday: "Ayer", week: "Últimos 7 días", month: "Este mes" };
 
 const bogotaDate = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(date);
 const shiftDays = (isoDate: string, days: number) => {
@@ -50,14 +47,6 @@ const shiftDays = (isoDate: string, days: number) => {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 };
-function presetRange(preset: Preset): [string, string] {
-  const today = bogotaDate(new Date());
-  if (preset === "yesterday") return [shiftDays(today, -1), shiftDays(today, -1)];
-  if (preset === "week") return [shiftDays(today, -6), today];
-  if (preset === "month") return [`${today.slice(0, 8)}01`, today];
-  return [today, today];
-}
-
 const quantity = (value: string | number, unit: Unit) => {
   const parsed = Number(value);
   const whole = unit === "UNIT" || unit === "PAQUETE";
@@ -68,7 +57,7 @@ const otherExitsTotal = (product: ReportProduct) =>
 const dateTimeLabel = (value: string) =>
   new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 const longDate = (isoDate: string) =>
-  new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${isoDate}T12:00:00Z`));
+  new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${isoDate}T12:00:00Z`));
 
 const imageUrl = (path?: string | null) => {
   if (!path?.trim()) return null;
@@ -85,48 +74,37 @@ const imageUrl = (path?: string | null) => {
 };
 
 export default function InventoryPage() {
-  const [preset, setPreset] = useState<Preset | null>("today");
-  const [startDate, setStartDate] = useState(() => presetRange("today")[0]);
-  const [endDate, setEndDate] = useState(() => presetRange("today")[1]);
+  const today = bogotaDate(new Date());
+  const [day, setDay] = useState(today);
   const [result, setResult] = useState<{ key: string; report?: StockReport; error?: string } | null>(null);
   const [activeGroup, setActiveGroup] = useState("");
   const [search, setSearch] = useState("");
-  const requestKey = `${startDate}|${endDate}`;
-  const invalidRange = Boolean(startDate && endDate && endDate < startDate);
 
   useEffect(() => {
-    if (!startDate || !endDate || endDate < startDate) return;
-    const key = `${startDate}|${endDate}`;
+    if (!day) return;
     let cancelled = false;
     const token = sessionStorage.getItem("coffee_gosen_access_token");
-    fetch(`${apiUrl}/inventory/report?start_date=${startDate}&end_date=${endDate}`, { headers: token ? { Authorization: `Bearer ${token}` } : undefined })
+    fetch(`${apiUrl}/inventory/report?start_date=${day}&end_date=${day}`, { headers: token ? { Authorization: `Bearer ${token}` } : undefined })
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "No fue posible cargar el inventario.");
         return body as StockReport;
       })
-      .then((report) => { if (!cancelled) setResult({ key, report }); })
+      .then((report) => { if (!cancelled) setResult({ key: day, report }); })
       .catch((requestError: Error) => {
-        if (!cancelled) setResult({ key, error: userFacingError(requestError, "No fue posible cargar el inventario. Revisa tu conexión e inténtalo de nuevo.") });
+        if (!cancelled) setResult({ key: day, error: userFacingError(requestError, "No fue posible cargar el inventario. Revisa tu conexión e inténtalo de nuevo.") });
       });
     return () => { cancelled = true; };
-  }, [startDate, endDate]);
+  }, [day]);
 
-  // Mientras llega el periodo nuevo se sigue mostrando el anterior, atenuado.
-  const loading = !invalidRange && result?.key !== requestKey;
+  // Mientras llega el día nuevo se sigue mostrando el anterior, atenuado.
+  const loading = Boolean(day) && result?.key !== day;
   const report = result?.report ?? null;
-  const error = result?.key === requestKey ? result.error ?? "" : "";
+  const error = result?.key === day ? result.error ?? "" : "";
 
   const groups = useMemo(() => report?.groups ?? [], [report]);
   const currentGroup = groups.find((group) => group.name === activeGroup) ?? groups[0];
   const visibleProducts = (currentGroup?.products ?? []).filter((product) => product.name.toLowerCase().includes(search.trim().toLowerCase()));
-
-  function choosePreset(next: Preset) {
-    const [start, end] = presetRange(next);
-    setPreset(next);
-    setStartDate(start);
-    setEndDate(end);
-  }
 
   function exportReport() {
     if (!report) return;
@@ -135,7 +113,7 @@ export default function InventoryPage() {
         Apartado: group.name,
         Producto: product.name,
         Unidad: unitLabels[product.unit],
-        "Inició con": Number(product.initial_stock),
+        "Inició el día con": Number(product.initial_stock),
         Compras: Number(product.purchased),
         "Ajustes a mano": Number(product.adjusted),
         Vendidos: Number(product.sold),
@@ -144,42 +122,44 @@ export default function InventoryPage() {
         "Daños o pérdidas": Number(product.damaged),
         Desaparecidos: Number(product.missing),
         "Salidas sin registrar": Number(product.unrecorded_exits),
-        "Terminó con": Number(product.final_stock),
+        "Terminó el día con": Number(product.final_stock),
         "Motivos de otras salidas": product.other_exits
           .map((exit) => `${exitLabels[exit.movement_type]} ${quantity(exit.quantity, product.unit)}: ${exit.observation || "sin motivo"}`)
           .join(" | "),
         "Cifras aproximadas": product.is_estimated ? "Sí" : "No",
       }))),
-      `inventario-${report.start_date}${report.end_date !== report.start_date ? `-a-${report.end_date}` : ""}.xlsx`,
+      `inventario-${report.start_date}.xlsx`,
       "Inventario",
     );
   }
 
   return (
-    <AdminPage title="Inventario" description="Con cuánto empezó y terminó cada producto en el periodo, cuánto se vendió y por qué salió lo demás.">
+    <AdminPage title="Inventario" description="Con cuánto inició y terminó el día cada producto, cuánto se vendió y por qué salió lo demás.">
       <div className="border border-[var(--line)] bg-white p-4 sm:p-5">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Periodo">
-          {(Object.keys(presetLabels) as Preset[]).map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => choosePreset(option)}
-              aria-pressed={preset === option}
-              className={`min-h-10 rounded-full border px-4 text-sm font-semibold transition-colors ${preset === option ? "border-[var(--blue-main)] bg-[var(--blue-main)] text-white" : "border-[var(--line)] bg-white text-[var(--muted)] hover:text-[var(--ink)]"}`}
-            >
-              {presetLabels[option]}
-            </button>
-          ))}
-        </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.4fr_auto] lg:items-end">
-          <label className="block text-sm font-semibold">
-            Desde
-            <input type="date" value={startDate} max={endDate || undefined} onChange={(event) => { setPreset(null); setStartDate(event.target.value); }} className="mt-2 min-h-11 w-full border border-[var(--line)] px-3 font-normal" />
-          </label>
-          <label className="block text-sm font-semibold">
-            Hasta
-            <input type="date" value={endDate} min={startDate || undefined} onChange={(event) => { setPreset(null); setEndDate(event.target.value); }} className="mt-2 min-h-11 w-full border border-[var(--line)] px-3 font-normal" />
-          </label>
+        <div className="grid gap-3 lg:grid-cols-[auto_1.4fr_auto] lg:items-end">
+          <div>
+            <p className="text-sm font-semibold" id="inventory-day-label">Día</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-labelledby="inventory-day-label">
+              <button type="button" onClick={() => setDay(shiftDays(day || today, -1))} aria-label="Día anterior" className="grid size-11 place-items-center border border-[var(--line)] bg-white text-[var(--muted)] hover:text-[var(--ink)]">
+                <ChevronLeft size={18} />
+              </button>
+              <input type="date" value={day} max={today} onChange={(event) => setDay(event.target.value)} aria-label="Elegir día" className="min-h-11 border border-[var(--line)] px-3" />
+              <button type="button" onClick={() => setDay(shiftDays(day || today, 1))} disabled={!day || day >= today} aria-label="Día siguiente" className="grid size-11 place-items-center border border-[var(--line)] bg-white text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-40">
+                <ChevronRight size={18} />
+              </button>
+              {[{ label: "Hoy", value: today }, { label: "Ayer", value: shiftDays(today, -1) }].map((option) => (
+                <button
+                  key={option.label}
+                  type="button"
+                  onClick={() => setDay(option.value)}
+                  aria-pressed={day === option.value}
+                  className={`min-h-10 rounded-full border px-4 text-sm font-semibold transition-colors ${day === option.value ? "border-[var(--blue-main)] bg-[var(--blue-main)] text-white" : "border-[var(--line)] bg-white text-[var(--muted)] hover:text-[var(--ink)]"}`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="block text-sm font-semibold">
             Buscar producto
             <span className="relative mt-2 block">
@@ -191,13 +171,11 @@ export default function InventoryPage() {
             <Download size={16} /> Descargar Excel
           </button>
         </div>
-        {invalidRange && <p role="alert" className="mt-3 text-sm text-red-700">La fecha “Hasta” no puede ser anterior a “Desde”.</p>}
       </div>
 
-      {report && !invalidRange && (
+      {report && (
         <p className="mt-6 text-sm text-[var(--muted)]">
-          {report.start_date === report.end_date ? `Movimientos del ${longDate(report.start_date)}.` : `Movimientos del ${longDate(report.start_date)} al ${longDate(report.end_date)}.`}
-          {" "}“Inició con” es el stock al abrir el primer día y “Terminó con” al cerrar el último.
+          Inventario del {longDate(report.start_date)}{report.start_date === today ? " (hoy, va hasta este momento)" : ""}.
         </p>
       )}
 
@@ -270,7 +248,7 @@ function ProductStockCard({ product, showCategory }: { product: ReportProduct; s
 
       <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
         <div className="rounded-xl border border-[var(--line)] p-3">
-          <dt className="text-xs text-[var(--muted)]">Inició con</dt>
+          <dt className="text-xs text-[var(--muted)]">Inició el día con</dt>
           <dd className="mt-1 text-xl font-bold">{quantity(product.initial_stock, product.unit)}</dd>
         </div>
         <div className="rounded-xl bg-[var(--canvas)] p-3">
@@ -287,7 +265,7 @@ function ProductStockCard({ product, showCategory }: { product: ReportProduct; s
           <dd className={`mt-1 text-base font-semibold ${others > 0 ? "text-amber-800" : ""}`}>{quantity(others, product.unit)}</dd>
         </div>
         <div className="col-span-2 rounded-xl border-2 border-[var(--blue-main)] p-3 sm:col-span-1">
-          <dt className="text-xs text-[var(--muted)]">Terminó con</dt>
+          <dt className="text-xs text-[var(--muted)]">Terminó el día con</dt>
           <dd className="mt-1 text-xl font-bold text-[var(--blue-main)]">{quantity(product.final_stock, product.unit)}</dd>
         </div>
       </dl>
