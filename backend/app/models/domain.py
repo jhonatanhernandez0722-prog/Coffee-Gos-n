@@ -270,6 +270,23 @@ class Liability(Base):
     status: Mapped[str] = mapped_column(String(20), default=LiabilityStatus.PENDING.value, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    payments: Mapped[List["LiabilityPayment"]] = relationship(back_populates="liability", cascade="all, delete-orphan", order_by="LiabilityPayment.created_at")
+
+
+class LiabilityPayment(Base):
+    """Pago total o abono de un pasivo. Con efectivo o Nequi queda además un egreso que descuenta del saldo."""
+
+    __tablename__ = "liability_payments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    liability_id: Mapped[int] = mapped_column(ForeignKey("liabilities.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    # None: el dinero ya se registró por otro lado (por ejemplo en Egresos) o el pago es anterior a los abonos.
+    payment_method: Mapped[Optional[str]] = mapped_column(String(20))
+    financial_movement_id: Mapped[Optional[int]] = mapped_column(ForeignKey("financial_movements.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    liability: Mapped[Liability] = relationship(back_populates="payments")
 
 
 class ProductDisappearance(Base):

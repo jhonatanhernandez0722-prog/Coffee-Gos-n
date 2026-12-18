@@ -3,15 +3,15 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.v1.dependencies import require_admin
 from app.core.business_time import BUSINESS_TZ, business_day_bounds, business_today
 from app.core.permissions import require_section
 from app.core.transfers import TRANSFER, not_transfer
 from app.db.session import get_db
-from app.models import Credit, Customer, FinancialMovement, InventoryMovement, Liability, OpeningBalanceCorrection, Product, Sale, SaleItem, User
-from app.schemas.financial_reports import BalanceReport, CashReconciliation, DayMovement, MethodFlow, LiabilityCreate, LiabilityResponse, OpeningBalanceCorrectionCreate, OpeningBalanceCorrectionResponse, OpeningBalanceResponse
+from app.models import Credit, Customer, ExpenseCategory, FinancialMovement, InventoryMovement, Liability, LiabilityPayment, OpeningBalanceCorrection, Product, Sale, SaleItem, User
+from app.schemas.financial_reports import BalanceReport, CashReconciliation, DayMovement, MethodFlow, LiabilityCreate, LiabilityPaymentCreate, LiabilityPaymentResponse, LiabilityResponse, OpeningBalanceCorrectionCreate, OpeningBalanceCorrectionResponse, OpeningBalanceResponse
 
 router = APIRouter(prefix="/financial-reports", tags=["financial-reports"])
 
@@ -114,8 +114,96 @@ def method_flow(database: Session, method: str, start: datetime, end: datetime, 
     )
 
 
+LIABILITY_LABELS = {"SUPPLIER": "Proveedor", "SERVICE": "Servicio", "CHURCH_CONTRIBUTION": "Donativo / Aporte Iglesia"}
+LIABILITY_EXPENSE_CATEGORY = "Pago de pasivos"
+
+
+def liability_paid(liability: Liability, as_of: datetime | None = None) -> Decimal:
+    return sum((payment.amount for payment in liability.payments if as_of is None or payment.created_at < as_of), Decimal("0"))
+
+
 def liability_response(liability: Liability) -> LiabilityResponse:
-    return LiabilityResponse(id=liability.id, kind=liability.kind, description=liability.description, amount=liability.amount, due_date=liability.due_date, status=liability.status, created_at=liability.created_at, paid_at=liability.paid_at)
+    paid = liability_paid(liability)
+    return LiabilityResponse(
+        id=liability.id,
+        kind=liability.kind,
+        description=liability.description,
+        amount=liability.amount,
+        paid_amount=paid,
+        pending_amount=max(liability.amount - paid, Decimal("0")),
+        due_date=liability.due_date,
+        status=liability.status,
+        created_at=liability.created_at,
+        paid_at=liability.paid_at,
+        payments=[LiabilityPaymentResponse(id=payment.id, amount=payment.amount, payment_method=payment.payment_method, created_at=payment.created_at) for payment in liability.payments],
+    )
+
+
+def sync_liability_status(liability: Liability) -> None:
+    """Un pasivo queda pagado cuando lo abonado cubre el valor; si vuelve a quedar saldo, se reabre."""
+    paid = liability_paid(liability)
+    if paid >= liability.amount:
+        if liability.status != "PAID":
+            liability.status = "PAID"
+            liability.paid_at = datetime.now(timezone.utc)
+    else:
+        liability.status = "PENDING"
+        liability.paid_at = None
+
+
+def liabilities_with_payments():
+    # Pendientes primero: "PAID" quedaría antes que "PENDING" si se ordenara alfabéticamente.
+    return (
+        select(Liability)
+        .options(selectinload(Liability.payments))
+        .order_by(case((Liability.status == "PENDING", 0), else_=1), Liability.due_date.asc().nulls_last(), Liability.created_at.desc())
+    )
+
+
+def get_liability(database: Session, liability_id: int, lock: bool = False) -> Liability:
+    query = select(Liability).options(selectinload(Liability.payments)).where(Liability.id == liability_id)
+    if lock:
+        query = query.with_for_update()
+    liability = database.scalar(query)
+    if liability is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Obligación no encontrada")
+    return liability
+
+
+def liability_expense_category(database: Session) -> ExpenseCategory:
+    category = database.scalar(select(ExpenseCategory).where(ExpenseCategory.name == LIABILITY_EXPENSE_CATEGORY))
+    if category is None:
+        category = ExpenseCategory(name=LIABILITY_EXPENSE_CATEGORY)
+        database.add(category)
+        database.flush()
+    return category
+
+
+def add_liability_payment(database: Session, liability: Liability, amount: Decimal, payment_method: str | None, user: User) -> None:
+    pending = liability.amount - liability_paid(liability)
+    if liability.status != "PENDING" or pending <= 0:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Esta obligación ya está pagada")
+    if amount > pending:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"El pago supera el saldo pendiente de ${pending:,.0f}".replace(",", "."))
+    now = datetime.now(timezone.utc)
+    movement = None
+    if payment_method:
+        kind = "Pago" if amount == pending else "Abono"
+        detail = f"{kind} a {LIABILITY_LABELS.get(liability.kind, 'obligación').lower()}: {liability.description}"
+        movement = FinancialMovement(
+            user_id=user.id,
+            movement_type="EXPENSE",
+            amount=amount,
+            concept=detail[:180],
+            payment_method=payment_method,
+            expense_category_id=liability_expense_category(database).id,
+            observation=detail,
+            settled_at=now,
+        )
+        database.add(movement)
+        database.flush()
+    liability.payments.append(LiabilityPayment(user_id=user.id, amount=amount, payment_method=payment_method, financial_movement_id=movement.id if movement else None, created_at=now))
+    sync_liability_status(liability)
 
 
 @router.get("/cash-reconciliation", response_model=CashReconciliation)
@@ -216,12 +304,11 @@ def balance_report(month: str | None = None, database: Session = Depends(get_db)
     bank = cash_balance(database, "NEQUI", period_end)
     receivables = pending_receivables(database, period_end)
     inventory = inventory_value(database, period_end)
-    liabilities = database.scalars(select(Liability).order_by(Liability.status, Liability.due_date, Liability.created_at)).all()
-    if period_end:
-        open_liabilities = [item for item in liabilities if item.created_at < period_end and (item.status == "PENDING" or (item.paid_at and item.paid_at >= period_end))]
-    else:
-        open_liabilities = [item for item in liabilities if item.status == "PENDING"]
-    total_liabilities = sum((liability.amount for liability in open_liabilities), Decimal("0"))
+    liabilities = database.scalars(liabilities_with_payments()).all()
+    # Lo que se debía al cierre del periodo: el valor menos lo abonado antes de esa fecha.
+    owed = {item.id: max(item.amount - liability_paid(item, period_end), Decimal("0")) for item in liabilities if period_end is None or item.created_at < period_end}
+    open_liabilities = [item for item in liabilities if owed.get(item.id, Decimal("0")) > 0]
+    total_liabilities = sum(owed.values(), Decimal("0"))
 
     income_date = func.coalesce(FinancialMovement.occurred_at, FinancialMovement.created_at)
     income_filters = [FinancialMovement.movement_type == "INCOME", FinancialMovement.income_type.is_distinct_from("OPENING_BALANCE"), not_transfer()]
@@ -245,7 +332,7 @@ def balance_report(month: str | None = None, database: Session = Depends(get_db)
 
 @router.get("/liabilities", response_model=list[LiabilityResponse])
 def list_liabilities(database: Session = Depends(get_db), _: User = Depends(require_section("balance"))) -> list[LiabilityResponse]:
-    return [liability_response(item) for item in database.scalars(select(Liability).order_by(Liability.status, Liability.due_date, Liability.created_at.desc())).all()]
+    return [liability_response(item) for item in database.scalars(liabilities_with_payments()).all()]
 
 
 @router.post("/liabilities", response_model=LiabilityResponse, status_code=status.HTTP_201_CREATED)
@@ -259,28 +346,55 @@ def create_liability(payload: LiabilityCreate, database: Session = Depends(get_d
 
 @router.patch("/liabilities/{liability_id}", response_model=LiabilityResponse)
 def update_liability(liability_id: int, payload: LiabilityCreate, database: Session = Depends(get_db), _: User = Depends(require_admin)) -> LiabilityResponse:
-    liability = database.get(Liability, liability_id)
-    if liability is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Obligación no encontrada")
+    liability = get_liability(database, liability_id, lock=True)
+    paid = liability_paid(liability)
+    if payload.amount < paid:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"El valor no puede ser menor a lo ya abonado (${paid:,.0f})".replace(",", "."))
     liability.kind = payload.kind
     liability.description = payload.description.strip()
     liability.amount = payload.amount
     liability.due_date = payload.due_date
+    sync_liability_status(liability)
     database.commit()
-    database.refresh(liability)
-    return liability_response(liability)
+    return liability_response(get_liability(database, liability_id))
+
+
+@router.post("/liabilities/{liability_id}/payments", response_model=LiabilityResponse, status_code=status.HTTP_201_CREATED)
+def create_liability_payment(
+    liability_id: int,
+    payload: LiabilityPaymentCreate,
+    database: Session = Depends(get_db),
+    current_user: User = Depends(require_section("balance")),
+) -> LiabilityResponse:
+    liability = get_liability(database, liability_id, lock=True)
+    add_liability_payment(database, liability, payload.amount, payload.payment_method, current_user)
+    database.commit()
+    return liability_response(get_liability(database, liability_id))
+
+
+@router.delete("/liabilities/{liability_id}/payments/{payment_id}", response_model=LiabilityResponse)
+def delete_liability_payment(liability_id: int, payment_id: int, database: Session = Depends(get_db), _: User = Depends(require_admin)) -> LiabilityResponse:
+    """Deshace un pago o abono registrado por error: borra su egreso y el pasivo vuelve a quedar con saldo."""
+    liability = get_liability(database, liability_id, lock=True)
+    payment = next((item for item in liability.payments if item.id == payment_id), None)
+    if payment is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pago no encontrado")
+    movement = database.get(FinancialMovement, payment.financial_movement_id) if payment.financial_movement_id else None
+    liability.payments.remove(payment)
+    if movement is not None:
+        database.delete(movement)
+    sync_liability_status(liability)
+    database.commit()
+    return liability_response(get_liability(database, liability_id))
 
 
 @router.post("/liabilities/{liability_id}/pay", response_model=LiabilityResponse)
-def pay_liability(liability_id: int, database: Session = Depends(get_db), _: User = Depends(require_section("balance"))) -> LiabilityResponse:
-    liability = database.get(Liability, liability_id)
-    if liability is None or liability.status != "PENDING":
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Obligación pendiente no encontrada")
-    liability.status = "PAID"
-    liability.paid_at = datetime.now(timezone.utc)
+def pay_liability(liability_id: int, database: Session = Depends(get_db), current_user: User = Depends(require_section("balance"))) -> LiabilityResponse:
+    """Compatibilidad con versiones anteriores de la pantalla: salda el total sin mover dinero."""
+    liability = get_liability(database, liability_id, lock=True)
+    add_liability_payment(database, liability, liability.amount - liability_paid(liability), None, current_user)
     database.commit()
-    database.refresh(liability)
-    return liability_response(liability)
+    return liability_response(get_liability(database, liability_id))
 
 
 @router.delete("/liabilities/{liability_id}", status_code=status.HTTP_204_NO_CONTENT)

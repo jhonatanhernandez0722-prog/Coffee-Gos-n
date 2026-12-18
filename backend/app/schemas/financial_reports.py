@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -61,15 +62,32 @@ class LiabilityCreate(BaseModel):
     due_date: date | None = None
 
 
+class LiabilityPaymentCreate(BaseModel):
+    amount: Decimal = Field(gt=0, decimal_places=2)
+    # CASH o NEQUI registran un egreso y descuentan del saldo; None solo anota el abono
+    # (para pagos que ya se registraron en Egresos).
+    payment_method: Literal["CASH", "NEQUI"] | None = None
+
+
+class LiabilityPaymentResponse(BaseModel):
+    id: int
+    amount: Decimal
+    payment_method: str | None
+    created_at: datetime
+
+
 class LiabilityResponse(BaseModel):
     id: int
     kind: str
     description: str
     amount: Decimal
+    paid_amount: Decimal = Decimal("0")
+    pending_amount: Decimal = Decimal("0")
     due_date: date | None
     status: str
     created_at: datetime
     paid_at: datetime | None
+    payments: list[LiabilityPaymentResponse] = []
 
 
 class BalanceReport(BaseModel):
