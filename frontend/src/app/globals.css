@@ -223,159 +223,266 @@ td, strong, .tabular { font-variant-numeric: tabular-nums; }
 }
 .ticker { mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
 
-/* ---------- Inicio: carrusel de sabores ---------- */
-.flavor-hero {
-	--panel: #fbf5ec;
-	--panel-ink: #2a1810;
+/* ---------- Inicio: frappés ---------- */
+.frappe-hero {
+	--panel: #f1efed;
+	--panel-ink: #1f1916;
+	--panel-muted: #6b645f;
+	--panel-line: #d8d2cc;
+	--gutter: clamp(1.25rem, 6.7vw, 6rem);
 	position: relative;
+	isolation: isolate;
 	display: flex;
-	min-height: 100svh;
 	flex-direction: column;
+	height: 100svh;
+	min-height: 36rem;
 	overflow: hidden;
-	color: var(--hero-ink);
+	color: #fff;
 	background-color: var(--hero-bg);
-	transition: background-color 900ms ease, color 900ms ease;
+	transition: background-color 900ms ease;
 }
-.flavor-grain {
-	background-image:
-		radial-gradient(70% 55% at 50% 42%, rgba(255, 255, 255, 0.14), transparent 70%),
-		radial-gradient(120% 50% at 50% 112%, rgba(0, 0, 0, 0.16), transparent 65%),
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-	opacity: 0.5;
-	mix-blend-mode: soft-light;
+/* Bruma clara hacia abajo y un poco de sombra arriba para que el menú se lea en cualquier color. */
+.frappe-hero::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+	background:
+		radial-gradient(55% 40% at 50% 80%, rgba(255, 255, 255, 0.26), transparent 70%),
+		linear-gradient(180deg, rgba(0, 0, 0, 0.1) 0%, transparent 18%, transparent 42%, rgba(255, 255, 255, 0.34) 100%);
 }
-.flavor-cta {
-	color: var(--hero-bg);
-	background: var(--hero-ink);
-	transition: color 900ms ease, background-color 900ms ease, transform 160ms ease;
+.frappe-nav {
+	position: relative;
+	z-index: 30;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 1rem var(--gutter) 0.5rem;
 }
-.flavor-cta:hover { transform: translateY(-1px); }
-.flavor-stage {
-	--cup: min(38vw, 54svh, 34rem);
-	--spread: min(33vw, 30rem);
-	--drop: 9%;
+.frappe-link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.75rem;
+	padding: 0 0.9rem;
+	font-size: 0.9rem;
+	font-weight: 500;
+	color: rgba(255, 255, 255, 0.82);
+	transition: color 160ms ease;
+}
+.frappe-link:hover, .frappe-link[aria-current="page"] { color: #fff; }
+.frappe-link[aria-current="page"] { font-weight: 700; }
+.frappe-stage {
 	position: relative;
 	flex: 1;
-	min-height: clamp(22rem, 64svh, 46rem);
+	min-height: 0;
+	container-type: size;
 	touch-action: pan-y;
 	user-select: none;
 }
-.flavor-words {
+/* Marco del vaso del centro: todo lo demás se mide con él. --h es su alto. */
+.frappe-frame {
+	--h: min(calc(108cqh - 1.6rem), 43cqw);
+	--word-width: 80cqw;
 	position: absolute;
-	inset: 0 0 auto;
-	display: grid;
-	justify-items: center;
-	pointer-events: none;
+	left: 50%;
+	bottom: calc(var(--h) * -0.08);
+	width: calc(var(--h) * 0.5833);
+	height: var(--h);
+	transform: translateX(-50%);
 }
-.flavor-word {
-	grid-area: 1 / 1;
-	font-family: var(--font-display), sans-serif;
-	font-size: min(calc(94vw / (var(--letters) * 0.46)), 19rem);
-	font-weight: 800;
-	font-variation-settings: "wdth" 75, "opsz" 96;
-	line-height: 0.82;
-	letter-spacing: -0.015em;
+.frappe-word {
+	position: absolute;
+	left: 50%;
+	top: calc(var(--h) * 0.043 - var(--word-size) * 0.168);
+	--word-size: min(calc(var(--h) * 0.57 / 0.82), calc(var(--word-width) / 2.68));
+	font-family: var(--font-condensed), sans-serif;
+	font-size: var(--word-size);
+	font-weight: 200;
+	line-height: 1;
+	letter-spacing: 0.02em;
+	text-indent: 0.02em;
 	text-transform: uppercase;
 	white-space: nowrap;
-	color: transparent;
-	background-image: linear-gradient(180deg, color-mix(in oklab, var(--hero-ink) 34%, transparent) 15%, color-mix(in oklab, var(--hero-ink) 3%, transparent) 95%);
-	-webkit-background-clip: text;
-	background-clip: text;
-	opacity: 0;
-	transform: translateY(14%) scale(0.98);
-	transition: opacity 650ms ease, transform 1000ms cubic-bezier(0.2, 0.7, 0.2, 1);
+	color: rgba(255, 255, 255, 0.3);
+	transform: translateX(-50%);
+	pointer-events: none;
 }
-.flavor-word[data-active="true"] { opacity: 1; transform: none; transition-delay: 180ms; }
-.flavor-bean { position: absolute; display: block; }
-.flavor-cup {
+.frappe-cup {
+	--scale: 1;
 	position: absolute;
-	top: 57%;
-	left: 50%;
-	width: var(--cup);
-	aspect-ratio: 1;
+	inset: 0;
 	padding: 0;
 	border: 0;
-	border-radius: 50%;
 	background: none;
 	cursor: pointer;
-	transform: translate(-50%, -50%) translateX(calc(var(--offset) * var(--spread))) translateY(calc(var(--distance) * var(--drop))) scale(var(--scale)) rotate(var(--turn));
+	transform-origin: 50% 100%;
+	transform: translateX(calc(var(--offset) * 80%)) translateY(calc(var(--distance) * 26%)) scale(var(--scale));
 	transition: transform 1100ms cubic-bezier(0.65, 0, 0.35, 1), opacity 700ms ease;
 	will-change: transform;
 }
-.flavor-cup[data-position="center"] { cursor: default; }
-.flavor-cup[data-position="hidden"] { opacity: 0; pointer-events: none; }
-.flavor-cup-float { display: block; width: 100%; height: 100%; }
-.flavor-panel {
-	margin-top: -1.5rem;
+.frappe-cup[data-position="center"] { cursor: default; }
+.frappe-cup[data-position="side"] { --scale: 0.78; }
+.frappe-cup[data-position="hidden"] { --scale: 0.55; opacity: 0; pointer-events: none; }
+.frappe-cup-float { position: relative; display: block; width: 100%; height: 100%; }
+.frappe-cup-img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	object-position: bottom;
+	filter: drop-shadow(0 28px 30px rgba(40, 6, 4, 0.18));
+}
+/* Sello de la casa sobre el vaso. */
+.frappe-badge {
+	position: absolute;
+	left: 50%;
+	top: 70%;
+	width: 42%;
+	aspect-ratio: 1;
+	overflow: hidden;
+	border-radius: 999px;
+	transform: translate(-50%, -50%);
+	box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9), 0 10px 24px -8px rgba(0, 0, 0, 0.45);
+}
+.frappe-badge img { transform: scale(1.12); }
+/* Grano clavado en la crema de los vasos de los lados. */
+.frappe-cup-bean {
+	position: absolute;
+	left: 50%;
+	top: 3%;
+	width: 27%;
+	height: auto;
+	opacity: 0;
+	transform: translate(-50%, -50%) rotate(calc(var(--offset) * 14deg));
+	transition: opacity 450ms ease;
+	filter: drop-shadow(0 8px 10px rgba(30, 8, 2, 0.3));
+}
+.frappe-cup[data-position="side"] .frappe-cup-bean { opacity: 1; transition-delay: 500ms; }
+.frappe-front-bean { position: absolute; z-index: 20; display: block; pointer-events: none; }
+.frappe-front-bean-img, .frappe-far-bean {
+	height: auto;
+	transition: transform 1100ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+.frappe-front-bean-img { display: block; width: 100%; filter: drop-shadow(0 14px 16px rgba(30, 8, 2, 0.35)); }
+.frappe-far-bean { position: absolute; pointer-events: none; opacity: 0.85; }
+.frappe-pause {
+	position: absolute;
+	right: var(--gutter);
+	bottom: 1.25rem;
+	z-index: 25;
+	display: grid;
+	place-items: center;
+	width: 2.75rem;
+	height: 2.75rem;
+	border-radius: 999px;
+	color: #fff;
+	background: rgba(255, 255, 255, 0.16);
+	backdrop-filter: blur(6px);
+	transition: background-color 160ms ease;
+}
+.frappe-pause:hover { background: rgba(255, 255, 255, 0.3); }
+.frappe-panel {
+	position: relative;
+	z-index: 20;
 	color: var(--panel-ink);
 	background: var(--panel);
-	border-radius: 2.25rem 2.25rem 0 0;
-	box-shadow: 0 -24px 60px -36px rgba(20, 8, 2, 0.7);
+	border-radius: clamp(1.75rem, 5.5vw, 5rem) clamp(1.75rem, 5.5vw, 5rem) 0 0;
 }
-.flavor-arrow {
+.frappe-panel-inner {
+	display: grid;
+	gap: 1.25rem;
+	padding: 1.6rem var(--gutter) 1.4rem;
+}
+.frappe-arrow {
+	position: relative;
 	display: grid;
 	place-items: center;
 	flex-shrink: 0;
 	width: 2.75rem;
 	height: 2.75rem;
-	border: 1px solid #dccab4;
+	border: 1px solid var(--panel-line);
 	border-radius: 999px;
-	color: var(--panel-ink);
+	color: var(--panel-muted);
 	background: transparent;
+	transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
 }
-.flavor-arrow:hover { color: var(--panel); background: var(--panel-ink); border-color: var(--panel-ink); }
-.flavor-dot {
-	display: grid;
-	place-items: center;
-	height: 2.75rem;
-	padding: 0 0.3rem;
-	border: 0;
-	background: none;
-}
-.flavor-dot-mark {
-	position: relative;
-	display: block;
-	width: 0.7rem;
-	height: 0.7rem;
-	overflow: hidden;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--dot) 40%, #fff);
-	transition: width 400ms cubic-bezier(0.2, 0.7, 0.2, 1), background-color 300ms ease;
-}
-.flavor-dot:hover .flavor-dot-mark { background: var(--dot); }
-.flavor-dot[aria-current="true"] .flavor-dot-mark { width: 2.6rem; }
-.flavor-dot-progress {
+.frappe-arrow:hover { color: var(--panel-ink); border-color: var(--panel-ink); }
+/* El anillo del botón "siguiente" se llena mientras corre el tiempo del sabor. */
+.frappe-ring {
 	position: absolute;
-	inset: 0;
-	background: var(--dot);
-	transform-origin: left;
-	animation: dot-fill linear forwards;
+	inset: -1px;
+	width: calc(100% + 2px);
+	height: calc(100% + 2px);
+	overflow: visible;
+	transform: rotate(-90deg);
+	pointer-events: none;
 }
-.flavor-dot-progress[data-paused="true"] { animation-play-state: paused; }
-@keyframes dot-fill { from { transform: scaleX(0); } to { transform: none; } }
+.frappe-ring circle {
+	fill: none;
+	stroke: var(--hero-bg);
+	stroke-width: 1.5;
+	stroke-dasharray: 100;
+	stroke-dashoffset: 100;
+	transition: stroke 900ms ease;
+	animation: ring-fill linear forwards;
+}
+.frappe-ring circle[data-paused="true"] { animation-play-state: paused; }
+@keyframes ring-fill { to { stroke-dashoffset: 0; } }
+.frappe-order {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.75rem;
+	padding: 0 0.25rem;
+	font-size: 0.78rem;
+	font-weight: 700;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	transition: color 160ms ease;
+}
+.frappe-order:hover { color: var(--hero-bg); }
+.frappe-stats {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	width: 100%;
+	padding: 0.7rem 0;
+	border: 1px solid var(--panel-line);
+	border-radius: 0.9rem;
+}
+.frappe-stat { display: flex; gap: 0.5rem; padding: 0 0.85rem; }
+.frappe-stat + .frappe-stat { border-left: 1px solid var(--panel-line); }
 
-@media (max-width: 1023px) {
-	.flavor-stage {
-		--cup: min(70vw, 44svh);
-		--spread: min(58vw, 22rem);
-		--drop: 4%;
-		min-height: clamp(20rem, 56svh, 34rem);
+@media (min-width: 1024px) {
+	.frappe-panel-inner {
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		align-items: center;
+		gap: 2rem;
+		padding-block: 2rem 1.9rem;
 	}
-	.flavor-cup { top: 58%; }
+	.frappe-stats { justify-self: end; width: min(100%, 23rem); }
+}
+@media (max-width: 1023px) {
+	.frappe-frame { --h: min(calc(108cqh - 1.6rem), 92cqw); --word-width: 84cqw; }
+}
+@media (max-width: 639px) {
+	.frappe-frame { --h: min(calc(108cqh - 1.6rem), 118cqw); --word-width: 86cqw; }
+	.frappe-stat { padding: 0 0.6rem; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.flavor-cup[data-position="center"] .flavor-cup-float { animation: cup-sway 10s ease-in-out infinite; }
-	.flavor-bean { animation: bean-float 8s ease-in-out infinite; }
-	.flavor-copy { animation: copy-in 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+	.frappe-cup[data-position="center"] .frappe-cup-float { animation: cup-bob 7s ease-in-out infinite; }
+	.frappe-front-bean, .frappe-far-bean { animation: bean-float 8s ease-in-out infinite; }
+	.frappe-copy { animation: copy-in 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.flavor-hero, .flavor-cup, .flavor-word, .flavor-bean > span { transition-duration: 1ms !important; }
-	/* Sin animación no hay cambio automático de sabor: se cambia solo con las flechas o los puntos. */
-	.flavor-dot-progress { animation: none; transform: none; }
+	.frappe-hero, .frappe-cup, .frappe-front-bean-img, .frappe-far-bean { transition-duration: 1ms !important; }
+	/* Sin animación no hay cambio automático de sabor: se cambia con las flechas. */
+	.frappe-ring circle { animation: none; }
 }
-@keyframes cup-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg) translateY(-1.2%); } }
-@keyframes bean-float { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-16px) rotate(10deg); } }
+@keyframes cup-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.4%); } }
+@keyframes bean-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -14px; } }
 @keyframes copy-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .ticker-track { display: flex; width: max-content; gap: 3rem; }
 

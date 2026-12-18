@@ -17,7 +17,7 @@ export default function Home() {
       <div className="landing relative overflow-hidden">
         <div aria-hidden="true" className="landing-grid pointer-events-none absolute inset-0" />
 
-        <div className="ticker relative z-10 overflow-hidden border-y border-[rgba(233,184,114,0.2)] bg-[rgba(0,0,0,0.25)] py-5" aria-label="Módulos del sistema">
+        <div id="modulos" className="ticker relative z-10 overflow-hidden border-y border-[rgba(233,184,114,0.2)] bg-[rgba(0,0,0,0.25)] py-5" aria-label="Módulos del sistema">
           <div className="ticker-track">
             {[...modules, ...modules].map((module, index) => (
               <span key={`${module}-${index}`} aria-hidden={index >= modules.length} className="flex items-center gap-3 font-heading text-2xl font-semibold tracking-tight text-[rgba(255,246,234,0.78)]">
