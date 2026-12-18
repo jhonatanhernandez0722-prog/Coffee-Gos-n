@@ -59,6 +59,9 @@ type DashboardSummary = {
   products: MonthlyProduct[];
 };
 /** Fecha de hoy en la zona horaria del equipo (no en UTC). */
+// Cada cuánto se buscan ventas nuevas para las notificaciones y la campana (solo con la pestaña visible).
+const ALERT_POLL_INTERVAL_MS = 10_000;
+
 function localToday() {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -267,7 +270,6 @@ export default function DashboardPage() {
     };
   }, [alertsOpen]);
   const knownAlertIds = useRef<Set<string> | null>(null);
-  const unreadEventIds = useRef(new Set<string>());
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const [monthlyReport, setMonthlyReport] = useState<MonthlyReport | null>(
@@ -341,49 +343,61 @@ export default function DashboardPage() {
   }, [reportMonth]);
 
   useEffect(() => {
+    let isCurrent = true;
+    let isLoading = false;
     const loadAlerts = async () => {
-      const token = sessionStorage.getItem("coffee_gosen_access_token");
-      const response = await fetch(`${apiUrl}/dashboard/alerts`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      });
-      if (response.status === 401) {
-        sessionStorage.removeItem("coffee_gosen_access_token");
-        sessionStorage.removeItem("coffee_gosen_user");
-        router.replace("/login");
-        return;
-      }
-      if (!response.ok) return;
+      // Una consulta a la vez: si el servidor tarda, no se acumulan peticiones.
+      if (isLoading) return;
+      isLoading = true;
+      try {
+        const token = sessionStorage.getItem("coffee_gosen_access_token");
+        const response = await fetch(`${apiUrl}/dashboard/alerts`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        if (!isCurrent) return;
+        if (response.status === 401) {
+          sessionStorage.removeItem("coffee_gosen_access_token");
+          sessionStorage.removeItem("coffee_gosen_user");
+          router.replace("/login");
+          return;
+        }
+        if (!response.ok) return;
 
-      const result = (await response.json()) as {
-        alerts: AlertItem[];
-        unread_count: number;
-      };
-      const eventAlerts = result.alerts.filter((alert) => alert.created_at !== null);
-      const currentEventIds = new Set(eventAlerts.map((alert) => alert.id));
-
-      if (knownAlertIds.current === null) {
-        knownAlertIds.current = currentEventIds;
-        unreadEventIds.current.clear();
-      } else {
-        const newAlertIds = Array.from(currentEventIds).filter(
-          (alertId) => !knownAlertIds.current?.has(alertId),
+        const result = (await response.json()) as {
+          alerts: AlertItem[];
+          unread_count: number;
+        };
+        if (!isCurrent) return;
+        const currentEventIds = new Set(
+          result.alerts.filter((alert) => alert.created_at !== null).map((alert) => alert.id),
         );
-        for (const alertId of newAlertIds) {
-          unreadEventIds.current.add(alertId);
-        }
-        if (newAlertIds.length > 0) {
-          window.dispatchEvent(new Event("coffee-gosen-new-alert"));
-        }
-        for (const alertId of Array.from(unreadEventIds.current)) {
-          if (!currentEventIds.has(alertId)) unreadEventIds.current.delete(alertId);
-        }
+        // La primera carga solo toma nota de lo que ya existía; la campana suena con lo que llegue después.
+        const hasNewAlert = knownAlertIds.current !== null
+          && Array.from(currentEventIds).some((alertId) => !knownAlertIds.current?.has(alertId));
         knownAlertIds.current = currentEventIds;
-      }
+        if (hasNewAlert) window.dispatchEvent(new Event("coffee-gosen-new-alert"));
 
-      setAlerts(result.alerts);
-      setUnreadAlerts(unreadEventIds.current.size);
+        setAlerts(result.alerts);
+        setUnreadAlerts(result.unread_count);
+      } catch {
+        // Sin conexión: se reintenta en la siguiente consulta sin interrumpir la pantalla.
+      } finally {
+        isLoading = false;
+      }
     };
     void loadAlerts();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadAlerts();
+    }, ALERT_POLL_INTERVAL_MS);
+    const refreshOnReturn = () => {
+      if (document.visibilityState === "visible") void loadAlerts();
+    };
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    return () => {
+      isCurrent = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshOnReturn);
+    };
   }, [router]);
 
   async function openAlerts() {
@@ -400,7 +414,6 @@ export default function DashboardPage() {
       body: JSON.stringify({ alert_ids: alerts.map((alert) => alert.id) }),
     });
     if (response.ok) {
-      unreadEventIds.current.clear();
       setUnreadAlerts(0);
     }
   }
