@@ -4,61 +4,71 @@ import Image from "next/image";
 import Link from "next/link";
 import { Oswald } from "next/font/google";
 import { CSSProperties, PointerEvent, useCallback, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Candy, Coffee, Milk, Pause, Play } from "lucide-react";
+import { ArrowLeft, ArrowRight, Coffee, CupSoda, Croissant, Pause, Play, Thermometer } from "lucide-react";
 
 // Solo para la palabra gigante del fondo: condensada y fina.
 const condensed = Oswald({ subsets: ["latin"], weight: "200", variable: "--font-condensed", display: "swap" });
 
-type Flavor = {
+type Combo = {
   id: string;
   name: string;
   description: string;
   background: string;
-  profile: Record<(typeof traits)[number]["key"], number>;
+  details: Record<(typeof traits)[number]["key"], string>;
 };
 
 const traits = [
-  { key: "sweetness", label: "Dulzor", icon: Candy },
-  { key: "intensity", label: "Intensidad", icon: Coffee },
-  { key: "creaminess", label: "Cremosidad", icon: Milk },
+  { key: "drink", label: "Bebida", icon: CupSoda },
+  { key: "side", label: "Acompañante", icon: Croissant },
+  { key: "temperature", label: "Temperatura", icon: Thermometer },
 ] as const;
 
-// En el carrusel, el vaso de la derecha es el siguiente sabor y el de la izquierda el anterior.
-const flavors: Flavor[] = [
+const dedito = "un dedito de queso recién horneado";
+const empanada = "una empanada de carne recién horneada";
+
+// En el carrusel, el combo de la derecha es el siguiente y el de la izquierda el anterior.
+const combos: Combo[] = [
   {
-    id: "fresa",
-    name: "Frappé de fresa con crema",
-    description: "Fresa licuada con hielo y leche, salsa de fresa por las paredes del vaso, crema batida y trocitos de fresa encima.",
-    background: "#df2630",
-    profile: { sweetness: 4, intensity: 3, creaminess: 4 },
+    id: "cafe-dedito",
+    name: "Combo café y dedito",
+    description: `Café negro y caliente con ${dedito}.`,
+    background: "#8b5a36",
+    details: { drink: "Café", side: "Dedito", temperature: "Caliente" },
   },
   {
-    id: "caramelo",
-    name: "Frappé de caramelo",
-    description: "Café frío licuado con leche y caramelo, con crema batida, hilos de caramelo y chispas de chocolate.",
-    background: "#c0601c",
-    profile: { sweetness: 5, intensity: 3, creaminess: 4 },
+    id: "cafe-empanada",
+    name: "Combo café y empanada",
+    description: `Café negro y caliente con ${empanada}.`,
+    background: "#6e4329",
+    details: { drink: "Café", side: "Empanada", temperature: "Caliente" },
   },
   {
-    id: "moca",
-    name: "Frappé moca",
-    description: "Café, chocolate amargo y leche licuados con hielo, con crema batida, salsa de chocolate y virutas.",
-    background: "#5c3121",
-    profile: { sweetness: 3, intensity: 4, creaminess: 4 },
+    id: "gaseosa-dedito",
+    name: "Combo gaseosa y dedito",
+    description: `Coca-Cola de 250 ml bien fría con ${dedito}.`,
+    background: "#d7262e",
+    details: { drink: "Gaseosa", side: "Dedito", temperature: "Fría" },
   },
   {
-    id: "clasico",
-    name: "Frappé de café",
-    description: "Café frío licuado con leche y hielo, con crema batida, canela, cacao y granos de café encima.",
-    background: "#8f5a35",
-    profile: { sweetness: 2, intensity: 5, creaminess: 3 },
+    id: "gaseosa-empanada",
+    name: "Combo gaseosa y empanada",
+    description: `Coca-Cola de 250 ml bien fría con ${empanada}.`,
+    background: "#b51d26",
+    details: { drink: "Gaseosa", side: "Empanada", temperature: "Fría" },
   },
   {
-    id: "mango",
-    name: "Frappé de mango",
-    description: "Mango licuado con hielo y leche, con crema batida, salsa de mango y cubitos de mango encima.",
-    background: "#e0730c",
-    profile: { sweetness: 4, intensity: 3, creaminess: 3 },
+    id: "chicha-dedito",
+    name: "Combo chicha y dedito",
+    description: `Chicha de arroz de Los Jugos de Omaida (300 ml) con ${dedito}.`,
+    background: "#b5741c",
+    details: { drink: "Chicha", side: "Dedito", temperature: "Fría" },
+  },
+  {
+    id: "chicha-empanada",
+    name: "Combo chicha y empanada",
+    description: `Chicha de arroz de Los Jugos de Omaida (300 ml) con ${empanada}.`,
+    background: "#956017",
+    details: { drink: "Chicha", side: "Empanada", temperature: "Fría" },
   },
 ];
 
@@ -70,10 +80,10 @@ const beanFiles = {
 } as const;
 type BeanFile = keyof typeof beanFiles;
 
-// Granos grandes junto al vaso del centro. Medidas en % del marco de ese vaso (ancho y alto).
+// Granos grandes junto al vaso del centro. Medidas en % del marco de ese combo (ancho y alto).
 const frontBeans: { file: BeanFile; left: number; top: number; width: number; turn: number }[] = [
-  { file: 2, left: 4, top: 25, width: 29, turn: -14 },
-  { file: 3, left: 101, top: 35, width: 21, turn: -16 },
+  { file: 2, left: -9, top: 15, width: 17, turn: -14 },
+  { file: 3, left: 97, top: 26, width: 14, turn: -16 },
 ];
 
 // Granos pequeños y desenfocados del fondo. Medidas en % de la zona de los vasos.
@@ -83,11 +93,11 @@ const farBeans: { file: BeanFile; left: number; top: number; size: number; blur:
   { file: 2, left: 81, top: 23, size: 2.1, blur: 2.5, turn: -40 },
 ];
 
-/** Con cada sabor los granos se reacomodan: un desplazamiento y un giro distintos, siempre iguales para ese sabor. */
-function beanMove(flavorIndex: number, beanIndex: number, turn: number, reach: number) {
-  const dx = Math.round(Math.sin(flavorIndex * 1.7 + beanIndex * 2.1) * reach);
-  const dy = Math.round(Math.cos(flavorIndex * 2.3 + beanIndex * 1.3) * reach * 0.7);
-  return `translate(-50%, -50%) translate(${dx}px, ${dy}px) rotate(${turn + flavorIndex * 38}deg)`;
+/** Con cada combo los granos se reacomodan: un desplazamiento y un giro distintos, siempre iguales para ese combo. */
+function beanMove(comboIndex: number, beanIndex: number, turn: number, reach: number) {
+  const dx = Math.round(Math.sin(comboIndex * 1.7 + beanIndex * 2.1) * reach);
+  const dy = Math.round(Math.cos(comboIndex * 2.3 + beanIndex * 1.3) * reach * 0.7);
+  return `translate(-50%, -50%) translate(${dx}px, ${dy}px) rotate(${turn + comboIndex * 38}deg)`;
 }
 
 const AUTO_ADVANCE_MS = 6500;
@@ -98,8 +108,8 @@ export function FlavorHero() {
   const [focused, setFocused] = useState(false);
   const [stopped, setStopped] = useState(false);
   const swipeStart = useRef<number | null>(null);
-  const flavor = flavors[active];
-  const count = flavors.length;
+  const combo = combos[active];
+  const count = combos.length;
   const paused = stopped || hovered || focused;
 
   const go = useCallback((step: number) => setActive((current) => (current + step + count) % count), [count]);
@@ -115,11 +125,11 @@ export function FlavorHero() {
   }
 
   return <section
-    id="sabores"
+    id="combos"
     className={`frappe-hero ${condensed.variable}`}
-    style={{ "--hero-bg": flavor.background } as CSSProperties}
+    style={{ "--hero-bg": combo.background } as CSSProperties}
     aria-roledescription="carrusel"
-    aria-label="Frappés de Coffee Gosen"
+    aria-label="Combos de Coffee Gosen"
     onFocus={() => setFocused(true)}
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false); }}
     onKeyDown={(event) => {
@@ -148,7 +158,7 @@ export function FlavorHero() {
       {farBeans.map((bean, index) => <Image
         key={index}
         aria-hidden="true"
-        src={`/frappes/grano-${bean.file}.webp`}
+        src={`/granos/grano-${bean.file}.webp`}
         alt=""
         {...beanFiles[bean.file]}
         draggable={false}
@@ -159,7 +169,7 @@ export function FlavorHero() {
       <div className="frappe-frame">
         <span aria-hidden="true" className="frappe-word">Coffee</span>
 
-        {flavors.map((item, index) => {
+        {combos.map((item, index) => {
           let offset = (index - active + count) % count;
           if (offset > count / 2) offset -= count;
           const distance = Math.abs(offset);
@@ -175,43 +185,41 @@ export function FlavorHero() {
           >
             <span className="frappe-cup-float">
               <Image
-                src={`/frappes/${item.id}.webp`}
+                src={`/combos/${item.id}.webp`}
                 alt=""
-                width={560}
+                width={760}
                 height={960}
-                sizes="(max-width: 639px) 75vw, (max-width: 1023px) 45vw, 30vw"
+                sizes="(max-width: 639px) 85vw, (max-width: 1023px) 60vw, 36vw"
                 draggable={false}
                 className="frappe-cup-img"
                 loading={index === 0 ? "eager" : "lazy"}
                 fetchPriority={index === 0 ? "high" : "auto"}
               />
-              <span className="frappe-badge"><Image src="/Coffe.png" alt="" fill sizes="180px" className="object-cover" /></span>
             </span>
-            <Image src="/frappes/grano-1.webp" alt="" {...beanFiles[1]} draggable={false} className="frappe-cup-bean" />
           </button>;
         })}
 
         {frontBeans.map((bean, index) => <span key={index} aria-hidden="true" className="frappe-front-bean" style={{ left: `${bean.left}%`, top: `${bean.top}%`, width: `${bean.width}%`, animationDelay: `${index * -3.2}s` }}>
-          <Image src={`/frappes/grano-${bean.file}.webp`} alt="" {...beanFiles[bean.file]} draggable={false} className="frappe-front-bean-img" style={{ transform: beanMove(active, index, bean.turn, 10) }} />
+          <Image src={`/granos/grano-${bean.file}.webp`} alt="" {...beanFiles[bean.file]} draggable={false} className="frappe-front-bean-img" style={{ transform: beanMove(active, index, bean.turn, 10) }} />
         </span>)}
       </div>
 
-      <button type="button" onClick={() => setStopped((value) => !value)} aria-label={stopped ? "Reanudar el cambio automático de sabor" : "Pausar el cambio automático de sabor"} className="frappe-pause">
+      <button type="button" onClick={() => setStopped((value) => !value)} aria-label={stopped ? "Reanudar el cambio automático de combo" : "Pausar el cambio automático de combo"} className="frappe-pause">
         {stopped ? <Play size={15} /> : <Pause size={15} />}
       </button>
     </div>
 
     <div className="frappe-panel" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <div className="frappe-panel-inner">
-        <div key={flavor.id} className="frappe-copy min-w-0" aria-live={paused ? "polite" : "off"}>
-          <h2 className="font-heading text-xl font-semibold tracking-tight sm:text-[1.4rem]">{flavor.name}</h2>
-          <p className="mt-2 max-w-[27rem] text-sm leading-6 text-[var(--panel-muted)]">{flavor.description}</p>
+        <div key={combo.id} className="frappe-copy min-w-0" aria-live={paused ? "polite" : "off"}>
+          <h2 className="font-heading text-xl font-semibold tracking-tight sm:text-[1.4rem]">{combo.name}</h2>
+          <p className="mt-2 min-h-12 max-w-[27rem] text-sm leading-6 text-[var(--panel-muted)]">{combo.description}</p>
         </div>
 
         <div className="flex items-center justify-center gap-4 sm:gap-6">
-          <button type="button" onClick={() => go(-1)} aria-label="Sabor anterior" className="frappe-arrow"><ArrowLeft size={16} /></button>
+          <button type="button" onClick={() => go(-1)} aria-label="Combo anterior" className="frappe-arrow"><ArrowLeft size={16} /></button>
           <Link href="/login" className="frappe-order">Entrar al sistema</Link>
-          <button type="button" onClick={() => go(1)} aria-label="Sabor siguiente" className="frappe-arrow">
+          <button type="button" onClick={() => go(1)} aria-label="Combo siguiente" className="frappe-arrow">
             <ArrowRight size={16} />
             <svg aria-hidden="true" viewBox="0 0 44 44" className="frappe-ring">
               <circle key={active} cx="22" cy="22" r="21.25" pathLength={100} data-paused={paused} style={{ animationDuration: `${AUTO_ADVANCE_MS}ms` }} onAnimationEnd={() => go(1)} />
@@ -220,13 +228,16 @@ export function FlavorHero() {
         </div>
 
         <dl className="frappe-stats">
-          {traits.map(({ key, label, icon: Icon }) => <div key={key} className="frappe-stat">
-            <Icon size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--panel-muted)]" />
+          {traits.map(({ key, label, icon }) => {
+            const Icon = key === "drink" && combo.details.drink === "Café" ? Coffee : icon;
+            return <div key={key} className="frappe-stat">
+            <Icon size={14} aria-hidden="true" className="mt-0.5 hidden shrink-0 sm:block text-[var(--panel-muted)]" />
             <div className="flex min-w-0 flex-col-reverse">
               <dt className="text-xs leading-4 text-[var(--panel-muted)]">{label}</dt>
-              <dd className="text-[0.95rem] font-bold leading-5 tabular-nums"><span aria-hidden="true">{flavor.profile[key]}/5</span><span className="sr-only">{flavor.profile[key]} de 5</span></dd>
+              <dd className="text-[0.95rem] font-bold leading-5">{combo.details[key]}</dd>
             </div>
-          </div>)}
+          </div>;
+          })}
         </dl>
       </div>
     </div>

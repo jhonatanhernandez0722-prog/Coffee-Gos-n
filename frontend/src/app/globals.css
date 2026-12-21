@@ -283,12 +283,12 @@ td, strong, .tabular { font-variant-numeric: tabular-nums; }
 }
 /* Marco del vaso del centro: todo lo demás se mide con él. --h es su alto. */
 .frappe-frame {
-	--h: min(calc(108cqh - 1.6rem), 43cqw);
+	--h: min(calc(108cqh - 1.6rem), 40cqw);
 	--word-width: 80cqw;
 	position: absolute;
 	left: 50%;
-	bottom: calc(var(--h) * -0.08);
-	width: calc(var(--h) * 0.5833);
+	bottom: calc(var(--h) * -0.04);
+	width: calc(var(--h) * 0.7917);
 	height: var(--h);
 	transform: translateX(-50%);
 }
@@ -318,7 +318,7 @@ td, strong, .tabular { font-variant-numeric: tabular-nums; }
 	background: none;
 	cursor: pointer;
 	transform-origin: 50% 100%;
-	transform: translateX(calc(var(--offset) * 80%)) translateY(calc(var(--distance) * 26%)) scale(var(--scale));
+	transform: translateX(calc(var(--offset) * 74%)) translateY(calc(var(--distance) * 26%)) scale(var(--scale));
 	transition: transform 1100ms cubic-bezier(0.65, 0, 0.35, 1), opacity 700ms ease;
 	will-change: transform;
 }
@@ -332,34 +332,7 @@ td, strong, .tabular { font-variant-numeric: tabular-nums; }
 	height: 100%;
 	object-fit: contain;
 	object-position: bottom;
-	filter: drop-shadow(0 28px 30px rgba(40, 6, 4, 0.18));
 }
-/* Sello de la casa sobre el vaso. */
-.frappe-badge {
-	position: absolute;
-	left: 50%;
-	top: 70%;
-	width: 42%;
-	aspect-ratio: 1;
-	overflow: hidden;
-	border-radius: 999px;
-	transform: translate(-50%, -50%);
-	box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9), 0 10px 24px -8px rgba(0, 0, 0, 0.45);
-}
-.frappe-badge img { transform: scale(1.12); }
-/* Grano clavado en la crema de los vasos de los lados. */
-.frappe-cup-bean {
-	position: absolute;
-	left: 50%;
-	top: 3%;
-	width: 27%;
-	height: auto;
-	opacity: 0;
-	transform: translate(-50%, -50%) rotate(calc(var(--offset) * 14deg));
-	transition: opacity 450ms ease;
-	filter: drop-shadow(0 8px 10px rgba(30, 8, 2, 0.3));
-}
-.frappe-cup[data-position="side"] .frappe-cup-bean { opacity: 1; transition-delay: 500ms; }
 .frappe-front-bean { position: absolute; z-index: 20; display: block; pointer-events: none; }
 .frappe-front-bean-img, .frappe-far-bean {
 	height: auto;
@@ -464,10 +437,10 @@ td, strong, .tabular { font-variant-numeric: tabular-nums; }
 	.frappe-stats { justify-self: end; width: min(100%, 23rem); }
 }
 @media (max-width: 1023px) {
-	.frappe-frame { --h: min(calc(108cqh - 1.6rem), 92cqw); --word-width: 84cqw; }
+	.frappe-frame { --h: min(calc(108cqh - 1.6rem), 80cqw); --word-width: 84cqw; }
 }
 @media (max-width: 639px) {
-	.frappe-frame { --h: min(calc(108cqh - 1.6rem), 118cqw); --word-width: 86cqw; }
+	.frappe-frame { --h: min(calc(108cqh - 1.6rem), 104cqw); --word-width: 86cqw; }
 	.frappe-stat { padding: 0 0.6rem; }
 }
 
