@@ -27,6 +27,7 @@ const dedito = "un dedito de queso recién horneado";
 const empanada = "una empanada de carne recién horneada";
 
 // En el carrusel, el combo de la derecha es el siguiente y el de la izquierda el anterior.
+// Van intercalados: dos vecinos nunca repiten bebida ni acompañante, tampoco del último al primero.
 const combos: Combo[] = [
   {
     id: "cafe-dedito",
@@ -34,20 +35,6 @@ const combos: Combo[] = [
     description: `Café negro y caliente con ${dedito}.`,
     background: "#8b5a36",
     details: { drink: "Café", side: "Dedito", temperature: "Caliente" },
-  },
-  {
-    id: "cafe-empanada",
-    name: "Combo café y empanada",
-    description: `Café negro y caliente con ${empanada}.`,
-    background: "#6e4329",
-    details: { drink: "Café", side: "Empanada", temperature: "Caliente" },
-  },
-  {
-    id: "gaseosa-dedito",
-    name: "Combo gaseosa y dedito",
-    description: `Coca-Cola de 250 ml bien fría con ${dedito}.`,
-    background: "#d7262e",
-    details: { drink: "Gaseosa", side: "Dedito", temperature: "Fría" },
   },
   {
     id: "gaseosa-empanada",
@@ -62,6 +49,20 @@ const combos: Combo[] = [
     description: `Chicha de arroz de Los Jugos de Omaida (300 ml) con ${dedito}.`,
     background: "#b5741c",
     details: { drink: "Chicha", side: "Dedito", temperature: "Fría" },
+  },
+  {
+    id: "cafe-empanada",
+    name: "Combo café y empanada",
+    description: `Café negro y caliente con ${empanada}.`,
+    background: "#6e4329",
+    details: { drink: "Café", side: "Empanada", temperature: "Caliente" },
+  },
+  {
+    id: "gaseosa-dedito",
+    name: "Combo gaseosa y dedito",
+    description: `Coca-Cola de 250 ml bien fría con ${dedito}.`,
+    background: "#d7262e",
+    details: { drink: "Gaseosa", side: "Dedito", temperature: "Fría" },
   },
   {
     id: "chicha-empanada",
